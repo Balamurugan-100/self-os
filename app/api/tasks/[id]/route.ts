@@ -18,7 +18,7 @@ export async function PATCH(
 
   const sql = getSql();
   const [existing] = await sql`
-    SELECT id, title, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date, project
+    SELECT id, title, description, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date, project
     FROM tasks
     WHERE id = ${id} AND user_id = ${user.id}
   `;
@@ -39,6 +39,10 @@ export async function PATCH(
     typeof body?.title === "string" && body.title.trim()
       ? body.title.trim()
       : String(existing.title);
+  const notes =
+    typeof body?.notes === "string"
+      ? body.notes
+      : String(existing.description ?? "");
   const due =
     body?.due === ""
       ? null
@@ -49,18 +53,20 @@ export async function PATCH(
   const [row] = await sql`
     UPDATE tasks
     SET title = ${title},
+        description = ${notes},
         priority = ${priority},
         status = ${status},
         due_date = ${due}::date,
         completed_at = ${completedAt},
         updated_at = NOW()
     WHERE id = ${id} AND user_id = ${user.id}
-    RETURNING id, title, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date, project
+    RETURNING id, title, description, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date, project
   `;
 
   return NextResponse.json({
     id: String(row.id),
     title: String(row.title),
+    notes: String(row.description ?? ""),
     priority: String(row.priority ?? "medium"),
     status: String(row.status ?? "todo"),
     due: row.due_date ? String(row.due_date) : "",

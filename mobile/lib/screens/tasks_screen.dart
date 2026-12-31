@@ -195,8 +195,54 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
+  Future<void> _editTaskNotes(Map<String, dynamic> task) async {
+    final id = '${task['id']}';
+    final notesCtrl = TextEditingController(text: '${task['notes'] ?? ''}');
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('${task['title']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: notesCtrl,
+              autofocus: true,
+              maxLines: 6,
+              decoration: const InputDecoration(hintText: 'Add notes, links, or details...'),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () async {
+                final nextNotes = notesCtrl.text;
+                Navigator.pop(ctx);
+                setState(() {
+                  _tasks = _tasks.map((t) => '${t['id']}' == id ? {...t, 'notes': nextNotes} : t).toList();
+                });
+                try {
+                  await widget.api.patch('/api/tasks/$id', {'notes': nextNotes});
+                } catch (e) {
+                  await _load();
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+                }
+              },
+              child: const Text('Save notes'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showAddTaskSheet() async {
     final titleCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
     final projectCtrl = TextEditingController();
     String priority = 'medium';
     String due = toDateKey(DateTime.now());
@@ -256,6 +302,8 @@ class _TasksScreenState extends State<TasksScreen> {
               ),
               const SizedBox(height: 12),
               TextField(controller: projectCtrl, decoration: const InputDecoration(hintText: 'Project (optional)')),
+              const SizedBox(height: 12),
+              TextField(controller: notesCtrl, maxLines: 3, decoration: const InputDecoration(hintText: 'Notes (optional)')),
               const SizedBox(height: 18),
               FilledButton(
                 onPressed: () async {
@@ -265,6 +313,7 @@ class _TasksScreenState extends State<TasksScreen> {
                   try {
                     final created = await widget.api.post('/api/tasks', {
                       'title': text,
+                      'notes': notesCtrl.text.trim(),
                       'priority': priority,
                       'due': due,
                       'project': projectCtrl.text.trim(),
@@ -551,48 +600,54 @@ class _TasksScreenState extends State<TasksScreen> {
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${task['title']}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w500,
-                                            color: done ? Obsidian.inkMuted : Obsidian.ink,
-                                            decoration: done ? TextDecoration.lineThrough : null,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Wrap(
-                                          spacing: 8,
-                                          crossAxisAlignment: WrapCrossAlignment.center,
-                                          children: [
-                                            DotTag(
-                                              label: priority,
-                                              color: priorityDotColor(priority),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _editTaskNotes(task),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${task['title']}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w500,
+                                              color: done ? Obsidian.inkMuted : Obsidian.ink,
+                                              decoration: done ? TextDecoration.lineThrough : null,
                                             ),
-                                            if (due.isNotEmpty)
-                                              Text(
-                                                overdue ? 'overdue' : due.substring(5),
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  color: overdue ? Obsidian.coral : Obsidian.inkMuted,
-                                                  fontFeatures: Obsidian.mono,
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Wrap(
+                                            spacing: 8,
+                                            crossAxisAlignment: WrapCrossAlignment.center,
+                                            children: [
+                                              DotTag(
+                                                label: priority,
+                                                color: priorityDotColor(priority),
+                                              ),
+                                              if (due.isNotEmpty)
+                                                Text(
+                                                  overdue ? 'overdue' : due.substring(5),
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: overdue ? Obsidian.coral : Obsidian.inkMuted,
+                                                    fontFeatures: Obsidian.mono,
+                                                  ),
                                                 ),
-                                              ),
-                                            if (project.isNotEmpty)
-                                              Text(project, style: const TextStyle(fontSize: 11.5, color: Obsidian.inkMuted)),
-                                            if (logged > 0)
-                                              Text(
-                                                formatMinutes(logged),
-                                                style: const TextStyle(fontSize: 11.5, color: Obsidian.inkSecondary, fontFeatures: Obsidian.mono),
-                                              ),
-                                          ],
-                                        ),
-                                      ],
+                                              if (project.isNotEmpty)
+                                                Text(project, style: const TextStyle(fontSize: 11.5, color: Obsidian.inkMuted)),
+                                              if (logged > 0)
+                                                Text(
+                                                  formatMinutes(logged),
+                                                  style: const TextStyle(fontSize: 11.5, color: Obsidian.inkSecondary, fontFeatures: Obsidian.mono),
+                                                ),
+                                              if ('${task['notes'] ?? ''}'.trim().isNotEmpty)
+                                                const Icon(Icons.notes_rounded, size: 13, color: Obsidian.inkSecondary),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                   if (!done) ...[

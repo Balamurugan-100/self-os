@@ -15,6 +15,7 @@ type PomoPreset = "focus" | "short_break" | "long_break";
 interface TaskItem {
   id: string;
   title: string;
+  notes: string;
   priority: TaskPriority;
   due: string;
   project: string;
@@ -81,10 +82,16 @@ export default function TasksPage() {
 
   // Add Task form
   const [title, setTitle] = useState("");
+  const [taskNotes, setTaskNotes] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [dueDate, setDueDate] = useState("");
   const [project, setProject] = useState("");
   const [showDetails, setShowDetails] = useState(false);
+
+  // Expanded task notes editor
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [savedTaskId, setSavedTaskId] = useState<string | null>(null);
 
   // Focus Timer (Pomodoro + Stopwatch)
   const [mode, setMode] = useState<TimerMode>("pomodoro");
@@ -249,6 +256,7 @@ export default function TasksPage() {
     function onEscape() {
       setShowDetails(false);
       setShowManual(false);
+      setExpandedTaskId(null);
     }
     window.addEventListener("selfos:new", onNew);
     window.addEventListener("selfos:escape", onEscape);
@@ -265,12 +273,13 @@ export default function TasksPage() {
     setError(null);
 
     const effectiveDue = tab === "today" ? dueDate || todayKey : dueDate;
-    const payload = { title: trimmed, priority, due: effectiveDue || "", project: project.trim() };
+    const payload = { title: trimmed, notes: taskNotes.trim(), priority, due: effectiveDue || "", project: project.trim() };
     const tempId = `temp-${Date.now()}`;
     const optimistic: TaskItem = { id: tempId, ...payload, completed: false };
 
     setTasks((prev) => [optimistic, ...prev]);
     setTitle("");
+    setTaskNotes("");
     setProject("");
 
     try {
@@ -303,6 +312,35 @@ export default function TasksPage() {
       setError("Could not update task.");
       setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, completed: task.completed } : t)));
     }
+  }
+
+  async function saveTaskNotes(task: TaskItem) {
+    setError(null);
+    const nextNotes = draftNotes[task.id] ?? task.notes;
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, notes: nextNotes } : t)));
+    setSavedTaskId(task.id);
+    setTimeout(() => setSavedTaskId((cur) => (cur === task.id ? null : cur)), 1500);
+    if (task.id.startsWith("temp-")) return;
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ notes: nextNotes }),
+      });
+      if (!res.ok) throw new Error("Could not save notes.");
+    } catch {
+      setError("Could not save notes.");
+    }
+  }
+
+  function toggleTaskNotes(task: TaskItem) {
+    if (expandedTaskId === task.id) {
+      setExpandedTaskId(null);
+      return;
+    }
+    setExpandedTaskId(task.id);
+    setDraftNotes((prev) => ({ ...prev, [task.id]: prev[task.id] ?? task.notes }));
   }
 
   async function deleteTask(id: string) {
@@ -567,6 +605,16 @@ export default function TasksPage() {
                       <label className="mb-1 block text-xs font-medium text-muted-foreground">Project (optional)</label>
                       <Input value={project} onChange={(e) => setProject(e.target.value)} placeholder="e.g., Work, Home" />
                     </div>
+                    <div className="sm:col-span-3">
+                      <label className="mb-1 block text-xs font-medium text-muted-foreground">Notes (optional)</label>
+                      <textarea
+                        rows={2}
+                        value={taskNotes}
+                        onChange={(e) => setTaskNotes(e.target.value)}
+                        placeholder="Details, links, subtasks..."
+                        className="block w-full rounded-lg border border-input bg-secondary px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+                      />
+                    </div>
                   </div>
                 )}
               </form>
@@ -589,58 +637,92 @@ export default function TasksPage() {
                 const overdue = !task.completed && todayKey && task.due && task.due < todayKey;
                 const isActive = activeTaskId === task.id && (running || totalElapsedMs > 0);
                 const loggedMins = minutesByTitle.get(task.title.trim().toLowerCase()) ?? 0;
+                const isExpanded = expandedTaskId === task.id;
+                const noteVal = draftNotes[task.id] ?? task.notes;
                 return (
-                  <Card key={task.id} className={isActive ? "border-primary ring-1 ring-primary/20" : undefined}>
-                    <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={task.completed}
-                          onChange={() => toggleTask(task)}
-                          className="h-4 w-4 shrink-0 accent-primary"
-                        />
-                        <div className="min-w-0">
-                          <p className={cn("truncate text-sm", task.completed ? "text-muted-foreground line-through" : "font-medium")}>
-                            {task.title}
-                          </p>
-                          {(task.project || task.due || loggedMins > 0) && (
-                            <p className={cn("text-xs", overdue ? "font-medium text-red-400" : "text-muted-foreground")}>
-                              {task.due ? `${overdue ? "Overdue · " : "Due "}${task.due}` : ""}
-                              {task.due && task.project ? " · " : ""}
-                              {task.project}
-                              {(task.due || task.project) && loggedMins > 0 ? " · " : ""}
-                              {loggedMins > 0 ? `${formatMinutes(loggedMins)} logged` : ""}
+                  <Card key={task.id} className={isActive ? "border-[#8b8bff]/60 ring-1 ring-[#8b8bff]/25" : undefined}>
+                    <div className="space-y-3 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <input
+                            type="checkbox"
+                            checked={task.completed}
+                            onChange={() => toggleTask(task)}
+                            className="h-4 w-4 shrink-0 cursor-pointer accent-[#8b8bff]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleTaskNotes(task)}
+                            className="min-w-0 flex-1 cursor-pointer text-left"
+                          >
+                            <p className={cn("truncate text-sm", task.completed ? "text-muted-foreground line-through" : "font-medium")}>
+                              {task.title}
                             </p>
-                          )}
-                        </div>
-                      </label>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", PRIORITY_STYLES[task.priority])}>
-                          {task.priority}
-                        </span>
-                        {!task.completed && isActive ? (
-                          <>
-                            <span className="font-mono text-sm font-semibold tabular-nums text-primary">
-                              {formatClock(displaySeconds)}
-                            </span>
-                            {running ? (
-                              <Button variant="secondary" size="sm" onClick={pauseTimer}>Pause</Button>
-                            ) : (
-                              <Button size="sm" onClick={() => startTimer()}>Resume</Button>
+                            {(task.project || task.due || loggedMins > 0 || (task.notes && !isExpanded)) && (
+                              <p className={cn("truncate text-xs", overdue ? "font-medium text-red-400" : "text-muted-foreground")}>
+                                {task.due ? `${overdue ? "Overdue · " : "Due "}${task.due}` : ""}
+                                {task.due && task.project ? " · " : ""}
+                                {task.project}
+                                {(task.due || task.project) && loggedMins > 0 ? " · " : ""}
+                                {loggedMins > 0 ? `${formatMinutes(loggedMins)} logged` : ""}
+                                {(task.due || task.project || loggedMins > 0) && task.notes && !isExpanded ? " · " : ""}
+                                {task.notes && !isExpanded ? "Has notes" : ""}
+                              </p>
                             )}
-                            <Button variant="outline" size="sm" onClick={stopAndLog}>Log</Button>
-                          </>
-                        ) : (
-                          !task.completed && (
-                            <Button variant="secondary" size="sm" onClick={() => focusOnTask(task)}>
-                              Focus
-                            </Button>
-                          )
-                        )}
-                        <Button variant="outline" size="sm" onClick={() => deleteTask(task.id)}>
-                          Delete
-                        </Button>
+                          </button>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium capitalize", PRIORITY_STYLES[task.priority])}>
+                            {task.priority}
+                          </span>
+                          <Button variant="outline" size="sm" onClick={() => toggleTaskNotes(task)}>
+                            {isExpanded ? "Close" : "Notes"}
+                          </Button>
+                          {!task.completed && isActive ? (
+                            <>
+                              <span className="font-mono text-sm font-semibold tabular-nums text-[#a5a5ff]">
+                                {formatClock(displaySeconds)}
+                              </span>
+                              {running ? (
+                                <Button variant="secondary" size="sm" onClick={pauseTimer}>Pause</Button>
+                              ) : (
+                                <Button size="sm" onClick={() => startTimer()}>Resume</Button>
+                              )}
+                              <Button variant="outline" size="sm" onClick={stopAndLog}>Log</Button>
+                            </>
+                          ) : (
+                            !task.completed && (
+                              <Button variant="secondary" size="sm" onClick={() => focusOnTask(task)}>
+                                Focus
+                              </Button>
+                            )
+                          )}
+                          <Button variant="outline" size="sm" onClick={() => deleteTask(task.id)}>
+                            Delete
+                          </Button>
+                        </div>
                       </div>
+
+                      {isExpanded && (
+                        <div className="space-y-2.5 border-t border-border pt-3">
+                          <textarea
+                            rows={3}
+                            value={noteVal}
+                            onChange={(e) => setDraftNotes((prev) => ({ ...prev, [task.id]: e.target.value }))}
+                            placeholder="Add notes, links, or checklist details..."
+                            autoFocus
+                            className="block w-full rounded-lg border border-input bg-secondary px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+                          />
+                          <div className="flex items-center gap-3">
+                            <Button size="sm" onClick={() => saveTaskNotes(task)}>
+                              Save Notes
+                            </Button>
+                            {savedTaskId === task.id && (
+                              <span className="text-xs font-medium text-emerald-400">Saved</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </Card>
                 );

@@ -9,6 +9,7 @@ function mapTask(row: Record<string, unknown>) {
   return {
     id: String(row.id),
     title: String(row.title),
+    notes: String(row.description ?? ""),
     priority: String(row.priority ?? "medium"),
     status: String(row.status ?? "todo"),
     due: row.due_date ? String(row.due_date) : "",
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
 
   const sql = getSql();
   const rows = await sql`
-    SELECT id, title, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date, project
+    SELECT id, title, description, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date, project
     FROM tasks
     WHERE user_id = ${user.id}
     ORDER BY
@@ -50,12 +51,13 @@ export async function POST(request: NextRequest) {
   const due =
     typeof body?.due === "string" && DATE_RE.test(body.due) ? body.due : null;
   const project = typeof body?.project === "string" ? body.project.trim() : "";
+  const notes = typeof body?.notes === "string" ? body.notes : "";
 
   const sql = getSql();
   const [row] = await sql`
-    INSERT INTO tasks (user_id, title, priority, status, due_date, project)
-    VALUES (${user.id}, ${title}, ${priority}, 'todo', ${due}::date, ${project})
-    RETURNING id, title, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date, project
+    INSERT INTO tasks (user_id, title, description, priority, status, due_date, project)
+    VALUES (${user.id}, ${title}, ${notes}, ${priority}, 'todo', ${due}::date, ${project})
+    RETURNING id, title, description, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date, project
   `;
 
   return NextResponse.json(mapTask(row), { status: 201 });
