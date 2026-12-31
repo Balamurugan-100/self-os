@@ -11,14 +11,14 @@ const CACHE_TTL_MS = 30_000;
 const sessionCache = new Map<string, { user: SessionUser; expiresAt: number }>();
 
 export async function getSessionUser(request: NextRequest): Promise<SessionUser | null> {
+  const cookie = request.headers.get("cookie");
+  const authorization = request.headers.get("authorization");
+  if (!cookie && !authorization) return null;
+
   const baseUrl = process.env.NEON_AUTH_BASE_URL;
   if (!baseUrl) {
     throw new Error("NEON_AUTH_BASE_URL is not set");
   }
-
-  const cookie = request.headers.get("cookie");
-  const authorization = request.headers.get("authorization");
-  if (!cookie && !authorization) return null;
 
   const cacheKey = createHash("sha256")
     .update(`${authorization ?? ""}|${cookie ?? ""}`)
