@@ -37,13 +37,13 @@ const HORIZON_LABELS: Record<GoalHorizon, string> = {
 const CATEGORIES = ["Reading", "Career", "Fitness", "Finance", "Education", "Personal", "Other"];
 
 const CATEGORY_COLORS: Record<string, string> = {
-  Reading: "bg-amber-100 text-amber-800",
-  Career: "bg-blue-100 text-blue-800",
-  Fitness: "bg-emerald-100 text-emerald-800",
-  Finance: "bg-indigo-100 text-indigo-800",
-  Education: "bg-purple-100 text-purple-800",
-  Personal: "bg-teal-100 text-teal-800",
-  Other: "bg-zinc-100 text-zinc-700",
+  Reading: "bg-amber-400/15 text-amber-300",
+  Career: "bg-[#7b7bff]/15 text-[#a5a5ff]",
+  Fitness: "bg-emerald-400/15 text-emerald-300",
+  Finance: "bg-indigo-400/15 text-indigo-300",
+  Education: "bg-purple-400/15 text-purple-300",
+  Personal: "bg-teal-400/15 text-teal-300",
+  Other: "bg-white/[0.06] text-zinc-400",
 };
 
 export default function GoalsPage() {
@@ -160,7 +160,7 @@ export default function GoalsPage() {
   return (
     <div className="space-y-6">
       {error && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+        <p className="rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs text-red-300" role="alert">
           {error}
         </p>
       )}
@@ -293,7 +293,7 @@ export default function GoalsPage() {
                           </span>
                         )}
                         {done && (
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                          <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
                             Done
                           </span>
                         )}
@@ -310,7 +310,7 @@ export default function GoalsPage() {
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
                       <div
-                        className={cn("h-full rounded-full transition-all", done ? "bg-emerald-600" : "bg-primary")}
+                        className={cn("h-full rounded-full transition-all", done ? "bg-emerald-400" : "bg-[#7b7bff]")}
                         style={{ width: `${progress}%` }}
                       />
                     </div>

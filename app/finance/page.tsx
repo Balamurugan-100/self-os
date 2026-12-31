@@ -81,24 +81,24 @@ const TRANSACTION_CATEGORIES = [
 ];
 
 const CATEGORY_COLORS: Record<string, string> = {
-  "Food & Tea": "bg-amber-100 text-amber-800",
-  "Food & Dining": "bg-orange-100 text-orange-800",
-  Groceries: "bg-lime-100 text-lime-800",
-  Travel: "bg-sky-100 text-sky-800",
-  "Bills & Utilities": "bg-slate-100 text-slate-700",
-  Utilities: "bg-slate-100 text-slate-700",
-  Rent: "bg-rose-100 text-rose-800",
-  "MF / SIP": "bg-indigo-100 text-indigo-800",
-  "Loan / EMI": "bg-red-100 text-red-800",
-  Subscription: "bg-purple-100 text-purple-800",
-  Shopping: "bg-pink-100 text-pink-800",
-  Health: "bg-teal-100 text-teal-800",
-  Salary: "bg-emerald-100 text-emerald-800",
-  Other: "bg-zinc-100 text-zinc-700",
+  "Food & Tea": "bg-amber-400/15 text-amber-300",
+  "Food & Dining": "bg-orange-400/15 text-orange-300",
+  Groceries: "bg-lime-400/15 text-lime-300",
+  Travel: "bg-sky-400/15 text-sky-300",
+  "Bills & Utilities": "bg-white/[0.06] text-zinc-400",
+  Utilities: "bg-white/[0.06] text-zinc-400",
+  Rent: "bg-rose-400/15 text-rose-300",
+  "MF / SIP": "bg-indigo-400/15 text-indigo-300",
+  "Loan / EMI": "bg-red-400/15 text-red-300",
+  Subscription: "bg-purple-400/15 text-purple-300",
+  Shopping: "bg-pink-400/15 text-pink-300",
+  Health: "bg-teal-400/15 text-teal-300",
+  Salary: "bg-emerald-400/15 text-emerald-300",
+  Other: "bg-white/[0.06] text-zinc-400",
 };
 
 function CategoryBadge({ category }: { category: string }) {
-  const color = CATEGORY_COLORS[category] ?? "bg-zinc-100 text-zinc-700";
+  const color = CATEGORY_COLORS[category] ?? "bg-white/[0.06] text-zinc-400";
   return (
     <span className={cn("inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium", color)}>
       {category}
@@ -485,7 +485,7 @@ export default function FinancePage() {
   return (
     <div className="space-y-6">
       {error && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+        <p className="rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs text-red-300" role="alert">
           {error}
         </p>
       )}
@@ -560,14 +560,14 @@ export default function FinancePage() {
           <Card className="cursor-pointer transition-colors hover:border-primary/40" onClick={() => switchTab("accounts")}>
             <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Cards Due</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-2xl font-bold text-amber-700">{fmt(cardsDueTotal)}</p>
+              <p className="text-2xl font-bold tabular-nums text-amber-400">{fmt(cardsDueTotal)}</p>
               <p className="mt-1 text-xs text-muted-foreground">{cards.length} cards</p>
             </CardContent>
           </Card>
           <Card className="cursor-pointer transition-colors hover:border-primary/40" onClick={() => switchTab("recurring")}>
             <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Monthly Recurring</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-2xl font-bold text-red-600">{fmt(monthlyRecurringTotal)}</p>
+              <p className="text-2xl font-bold tabular-nums text-red-400">{fmt(monthlyRecurringTotal)}</p>
               <p className="mt-1 text-xs text-muted-foreground">{recurring.filter((r) => r.active).length} active bills</p>
             </CardContent>
           </Card>
@@ -704,7 +704,7 @@ export default function FinancePage() {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-semibold">Cards</h2>
-                <p className="text-xs text-muted-foreground">Total Due: <span className="font-medium text-amber-700">{fmt(cardsDueTotal)}</span></p>
+                <p className="text-xs text-muted-foreground">Total Due: <span className="font-medium tabular-nums text-amber-400">{fmt(cardsDueTotal)}</span></p>
               </div>
               <Button size="sm" onClick={() => setOpenForm(openForm === "card" ? "none" : "card")}>
                 {openForm === "card" ? "Cancel" : "+ Add Card"}
@@ -746,7 +746,7 @@ export default function FinancePage() {
                           </>
                         ) : (
                           <>
-                            <span className="text-sm font-semibold text-amber-700">{fmt(card.balance)}</span>
+                            <span className="text-sm font-semibold tabular-nums text-amber-400">{fmt(card.balance)}</span>
                             <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "cards", id: card.id, value: String(card.balance) })}>Edit</Button>
                             <Button variant="outline" size="sm" onClick={() => deleteItem("card", card.id)}>Delete</Button>
                           </>
@@ -766,7 +766,7 @@ export default function FinancePage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">
-              Monthly Total: <span className="font-semibold text-red-600">{fmt(monthlyRecurringTotal)}/mo</span>
+              Monthly Total: <span className="font-semibold tabular-nums text-red-400">{fmt(monthlyRecurringTotal)}/mo</span>
             </p>
             <Button size="sm" onClick={() => setOpenForm(openForm === "recurring" ? "none" : "recurring")}>
               {openForm === "recurring" ? "Cancel" : "+ Add Recurring"}
@@ -806,7 +806,7 @@ export default function FinancePage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className={cn("text-sm font-semibold", item.active ? "text-red-600" : "text-muted-foreground")}>
+                      <span className={cn("text-sm font-semibold tabular-nums", item.active ? "text-red-400" : "text-muted-foreground")}>
                         {fmt(item.amount)}/mo
                       </span>
                       <Button
@@ -831,8 +831,8 @@ export default function FinancePage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
-              In <span className="font-semibold text-emerald-600">{fmt(totalIncome)}</span> · Out{" "}
-              <span className="font-semibold text-red-600">{fmt(totalExpense)}</span>
+              In <span className="font-semibold tabular-nums text-emerald-400">{fmt(totalIncome)}</span> · Out{" "}
+              <span className="font-semibold tabular-nums text-red-400">{fmt(totalExpense)}</span>
             </p>
             <Button size="sm" onClick={() => setOpenForm(openForm === "transaction" ? "none" : "transaction")}>
               {openForm === "transaction" ? "Cancel" : "+ Add Transaction"}
@@ -865,7 +865,7 @@ export default function FinancePage() {
                 {showPresetForm ? "Cancel" : "+ Preset"}
               </Button>
             </div>
-            {lastLogged && <p className="text-xs font-medium text-emerald-600">{lastLogged}</p>}
+            {lastLogged && <p className="text-xs font-medium text-emerald-400">{lastLogged}</p>}
           </div>
 
           {showPresetForm && (
@@ -946,7 +946,7 @@ export default function FinancePage() {
                       <p className="truncate text-xs text-muted-foreground">{tx.source || "Unassigned"}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
-                      <span className={cn("text-sm font-semibold", tx.type === "income" ? "text-emerald-600" : "text-red-600")}>
+                      <span className={cn("text-sm font-semibold tabular-nums", tx.type === "income" ? "text-emerald-400" : "text-red-400")}>
                         {hideSensitive ? "••••••" : `${tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
                       </span>
                       <Button variant="outline" size="sm" onClick={() => deleteItem("transaction", tx.id)}>Delete</Button>

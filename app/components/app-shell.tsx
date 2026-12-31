@@ -8,12 +8,12 @@ import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/tasks", label: "Tasks & Focus" },
+  { href: "/dashboard", label: "Today" },
+  { href: "/tasks", label: "Focus" },
+  { href: "/habits", label: "Habits" },
   { href: "/goals", label: "Goals" },
   { href: "/learning", label: "Learning" },
-  { href: "/finance", label: "Finance" },
-  { href: "/habits", label: "Habits" },
+  { href: "/finance", label: "Money" },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -48,9 +48,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background text-foreground lg:flex">
-      <aside className="flex flex-col border-b border-border bg-card lg:w-60 lg:shrink-0 lg:border-b-0 lg:border-r">
+      <aside className="flex flex-col border-b border-border bg-background lg:w-56 lg:shrink-0 lg:border-b-0 lg:border-r">
         <div className="flex h-14 items-center justify-between px-4 lg:h-16 lg:px-5">
-          <Link href="/dashboard" className="text-lg font-bold tracking-tight text-foreground">
+          <Link href="/dashboard" className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-foreground">
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-foreground text-xs font-bold text-background">
+              S
+            </span>
             SelfOS
           </Link>
           <div className="lg:hidden">
@@ -59,13 +62,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 Sign out
               </Button>
             ) : (
-              <Link href="/login" className="text-xs font-medium text-primary hover:underline">
+              <Link href="/login" className="text-xs font-medium text-muted-foreground hover:text-foreground">
                 Sign in
               </Link>
             )}
           </div>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:px-3 lg:pb-4">
+        <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:gap-0.5 lg:px-3 lg:pb-4">
           {NAV_ITEMS.map((item) => {
             const active = pathname === item.href;
             return (
@@ -73,10 +76,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "shrink-0 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  "shrink-0 rounded-lg px-3 py-1.5 text-sm transition-colors",
                   active
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                    ? "bg-secondary font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
                 )}
               >
                 {item.label}
@@ -88,8 +91,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           {session?.user ? (
             <div className="space-y-2">
               <div className="px-2">
-                <p className="truncate text-sm font-medium">{session.user.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{session.user.email}</p>
+                <p className="truncate text-xs font-medium text-foreground">{session.user.name}</p>
+                <p className="truncate text-[11px] text-muted-foreground">{session.user.email}</p>
               </div>
               <Button variant="outline" size="sm" className="w-full" onClick={handleSignOut}>
                 Sign out
@@ -104,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+      <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
         <div className="mx-auto max-w-5xl">{children}</div>
       </main>
     </div>

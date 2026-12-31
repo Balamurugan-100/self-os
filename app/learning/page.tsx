@@ -33,9 +33,9 @@ const STATUS_LABELS: Record<BlockStatus, string> = {
 };
 
 const STATUS_COLORS: Record<BlockStatus, string> = {
-  to_learn: "bg-slate-100 text-slate-700",
-  learning: "bg-amber-100 text-amber-800",
-  learned: "bg-emerald-100 text-emerald-800",
+  to_learn: "bg-white/[0.06] text-zinc-400",
+  learning: "bg-amber-400/15 text-amber-300",
+  learned: "bg-emerald-400/15 text-emerald-300",
 };
 
 export default function LearningPage() {
@@ -235,7 +235,7 @@ export default function LearningPage() {
   return (
     <div className="space-y-6">
       {error && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+        <p className="rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs text-red-300" role="alert">
           {error}
         </p>
       )}
@@ -488,7 +488,7 @@ export default function LearningPage() {
                                   Save Notes
                                 </Button>
                                 {savedBlockId === block.id && (
-                                  <span className="text-xs font-medium text-emerald-600">Saved</span>
+                                  <span className="text-xs font-medium text-emerald-400">Saved</span>
                                 )}
                               </div>
                             </div>

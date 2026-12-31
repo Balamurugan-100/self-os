@@ -31,10 +31,10 @@ interface TimeEntry {
 }
 
 const PRIORITY_STYLES: Record<TaskPriority, string> = {
-  low: "bg-slate-100 text-slate-700",
-  medium: "bg-blue-100 text-blue-700",
-  high: "bg-amber-100 text-amber-800",
-  urgent: "bg-red-100 text-red-700",
+  low: "bg-white/[0.06] text-zinc-400",
+  medium: "bg-[#7b7bff]/15 text-[#a5a5ff]",
+  high: "bg-amber-400/15 text-amber-300",
+  urgent: "bg-red-400/15 text-red-300",
 };
 
 const POMO_MINUTES: Record<PomoPreset, { label: string; minutes: number }> = {
@@ -367,12 +367,12 @@ export default function TasksPage() {
   return (
     <div className="space-y-6">
       {error && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+        <p className="rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs text-red-300" role="alert">
           {error}
         </p>
       )}
       {notice && (
-        <p className="rounded-md bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
+        <p className="rounded-lg border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-xs font-medium text-emerald-300">
           {notice}
         </p>
       )}
@@ -572,7 +572,7 @@ export default function TasksPage() {
                             {task.title}
                           </p>
                           {(task.project || task.due || loggedMins > 0) && (
-                            <p className={cn("text-xs", overdue ? "font-medium text-red-600" : "text-muted-foreground")}>
+                            <p className={cn("text-xs", overdue ? "font-medium text-red-400" : "text-muted-foreground")}>
                               {task.due ? `${overdue ? "Overdue · " : "Due "}${task.due}` : ""}
                               {task.due && task.project ? " · " : ""}
                               {task.project}

@@ -32,13 +32,13 @@ const CATEGORIES: HabitCategory[] = [
 ];
 
 const CATEGORY_COLORS: Record<HabitCategory, string> = {
-  Health: "bg-teal-100 text-teal-800",
-  Fitness: "bg-emerald-100 text-emerald-800",
-  Mindfulness: "bg-indigo-100 text-indigo-800",
-  Productivity: "bg-blue-100 text-blue-800",
-  Learning: "bg-amber-100 text-amber-800",
-  Personal: "bg-purple-100 text-purple-800",
-  Other: "bg-zinc-100 text-zinc-700",
+  Health: "bg-teal-400/15 text-teal-300",
+  Fitness: "bg-emerald-400/15 text-emerald-300",
+  Mindfulness: "bg-indigo-400/15 text-indigo-300",
+  Productivity: "bg-[#7b7bff]/15 text-[#a5a5ff]",
+  Learning: "bg-amber-400/15 text-amber-300",
+  Personal: "bg-purple-400/15 text-purple-300",
+  Other: "bg-white/[0.06] text-zinc-400",
 };
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -369,7 +369,7 @@ export default function HabitsPage() {
   return (
     <div className="space-y-6">
       {error && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+        <p className="rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs text-red-300" role="alert">
           {error}
         </p>
       )}
@@ -520,7 +520,7 @@ export default function HabitsPage() {
                           </span>
                           <span className="text-xs text-muted-foreground">{formatFrequency(habit)}</span>
                           {period && (
-                            <span className={cn("text-xs font-medium", period.done >= period.goal ? "text-emerald-600" : "text-muted-foreground")}>
+                            <span className={cn("text-xs font-medium", period.done >= period.goal ? "text-emerald-400" : "text-muted-foreground")}>
                               · {period.label}
                             </span>
                           )}
@@ -635,18 +635,18 @@ export default function HabitsPage() {
                             ? "cursor-not-allowed border-transparent text-muted-foreground/40"
                             : "cursor-pointer border-border hover:border-primary/60",
                           ratio === 1 && !isFuture
-                            ? "bg-primary text-primary-foreground"
+                            ? "bg-emerald-400 text-zinc-950 border-emerald-400"
                             : ratio > 0 && !isFuture
-                              ? "bg-emerald-100 text-emerald-900"
+                              ? "bg-emerald-400/25 text-emerald-200 border-emerald-400/20"
                               : !isFuture
-                                ? "bg-card text-foreground"
+                                ? "bg-secondary text-foreground"
                                 : undefined,
                           isSelected ? "ring-2 ring-ring" : isToday ? "ring-1 ring-primary/50" : undefined
                         )}
                       >
                         <span className="font-medium">{dayNum}</span>
                         {!isFuture && !filteredHabit && doneCount > 0 && (
-                          <span className={cn("text-[10px]", ratio === 1 ? "text-primary-foreground/80" : "text-emerald-800")}>
+                          <span className={cn("text-[10px]", ratio === 1 ? "text-zinc-950/80" : "text-emerald-200")}>
                             {doneCount}/{totalCount}
                           </span>
                         )}

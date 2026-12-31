@@ -121,7 +121,7 @@ export default function Dashboard() {
   }
 
   if (error || !data) {
-    return <p className="text-sm text-red-600">{error || "Could not load insights."}</p>;
+    return <p className="text-sm text-red-400">{error || "Could not load insights."}</p>;
   }
 
   const habitPct = data.habits.total > 0 ? Math.round((data.habits.doneToday / data.habits.total) * 100) : 0;
@@ -157,7 +157,7 @@ export default function Dashboard() {
             <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Tasks Due Today</CardTitle></CardHeader>
             <CardContent>
               <p className="text-2xl font-bold">{data.tasks.dueTodayCount}</p>
-              <p className={cn("mt-1 text-xs", data.tasks.overdueCount > 0 ? "font-medium text-red-600" : "text-muted-foreground")}>
+              <p className={cn("mt-1 text-xs", data.tasks.overdueCount > 0 ? "font-medium text-red-400" : "text-muted-foreground")}>
                 {data.tasks.overdueCount > 0 ? `${data.tasks.overdueCount} overdue · ` : ""}
                 {data.tasks.openCount} open total
               </p>
@@ -183,7 +183,7 @@ export default function Dashboard() {
                 {data.habits.doneToday} / {data.habits.total}
               </p>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${habitPct}%` }} />
+                <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${habitPct}%` }} />
               </div>
             </CardContent>
           </Card>
@@ -217,7 +217,7 @@ export default function Dashboard() {
               data.tasks.topDue.map((t) => (
                 <div key={t.id} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
                   <span className="truncate text-sm">{t.title}</span>
-                  <span className={cn("shrink-0 text-xs", t.overdue ? "font-medium text-red-600" : "text-muted-foreground")}>
+                  <span className={cn("shrink-0 text-xs", t.overdue ? "font-medium text-red-400" : "text-muted-foreground")}>
                     {t.overdue ? "Overdue" : t.due || t.priority}
                   </span>
                 </div>
@@ -246,7 +246,7 @@ export default function Dashboard() {
                   <span
                     className={cn(
                       "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-                      h.doneToday ? "bg-emerald-100 text-emerald-800" : "bg-secondary text-muted-foreground"
+                      h.doneToday ? "bg-emerald-400/15 text-emerald-300" : "bg-secondary text-muted-foreground"
                     )}
                   >
                     {h.doneToday ? "Done" : "Pending"}
@@ -306,26 +306,26 @@ export default function Dashboard() {
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${learnPct}%` }} />
+                <div className="h-full rounded-full bg-[#7b7bff] transition-all" style={{ width: `${learnPct}%` }} />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm">
               <div>
                 <p className="text-xs text-muted-foreground">Month Income</p>
-                <p className="font-semibold text-emerald-600">{fmt(data.finance.monthIncome)}</p>
+                <p className="font-semibold tabular-nums text-emerald-400">{fmt(data.finance.monthIncome)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Month Expenses</p>
-                <p className="font-semibold text-red-600">{fmt(data.finance.monthExpense)}</p>
+                <p className="font-semibold tabular-nums text-red-400">{fmt(data.finance.monthExpense)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Total Assets</p>
-                <p className="font-semibold">{fmt(data.finance.totalAssets)}</p>
+                <p className="font-semibold tabular-nums">{fmt(data.finance.totalAssets)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Cards Due</p>
-                <p className="font-semibold text-amber-700">{fmt(data.finance.cardsDue)}</p>
+                <p className="font-semibold tabular-nums text-amber-400">{fmt(data.finance.cardsDue)}</p>
               </div>
             </div>
           </CardContent>
