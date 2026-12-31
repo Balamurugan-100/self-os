@@ -43,7 +43,7 @@ interface RecurringItem {
 
 interface TransactionItem {
   id: string;
-  type: "income" | "expense";
+  type: "income" | "expense" | "transfer";
   category: string;
   amount: number;
   source: string;
@@ -53,7 +53,7 @@ interface TransactionItem {
 interface TransactionPreset {
   id: string;
   label: string;
-  type: TransactionItem["type"];
+  type: Exclude<TransactionItem["type"], "transfer">;
   category: string;
   amount: number;
   source: string;
@@ -149,7 +149,7 @@ export default function FinancePage() {
   const [loading, setLoading] = useState(!cached);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [openForm, setOpenForm] = useState<"none" | "account" | "cash" | "card" | "recurring" | "transaction">("none");
+  const [openForm, setOpenForm] = useState<"none" | "account" | "cash" | "card" | "recurring" | "transaction" | "transfer">("none");
 
   const [accounts, setAccounts] = useState<AccountItem[]>(cached?.accounts ?? []);
   const [cashItems, setCashItems] = useState<CashItem[]>(cached?.cash ?? []);
@@ -221,15 +221,40 @@ export default function FinancePage() {
   const [recAmount, setRecAmount] = useState("");
   const [recDueDay, setRecDueDay] = useState("1");
 
-  const [txType, setTxType] = useState<TransactionItem["type"]>("expense");
+  const [txType, setTxType] = useState<Exclude<TransactionItem["type"], "transfer">>("expense");
   const [txCategory, setTxCategory] = useState("Food & Tea");
   const [txAmount, setTxAmount] = useState("");
   const [txSource, setTxSource] = useState("");
   const [txDescription, setTxDescription] = useState("");
 
+  const [transferFrom, setTransferFrom] = useState("");
+  const [transferTo, setTransferTo] = useState("");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferNote, setTransferNote] = useState("");
+  const [transferring, setTransferring] = useState(false);
+  const transferSources = [...accounts.map(a => ({ id: "account:" + a.id, name: a.name })), ...cashItems.map(a => ({ id: "cash:" + a.id, name: a.name }))];
+
+  async function addTransfer(e: FormEvent) {
+    e.preventDefault();
+    if (transferring) return;
+    setTransferring(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/finance", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "transfer", from: transferFrom, to: transferTo, amount: Number(transferAmount), description: transferNote }) });
+      if (!res.ok) throw new Error("Could not save transfer.");
+      const created: TransactionItem = await res.json();
+      setTransactions(prev => [created, ...prev]);
+      await refreshBalances();
+      setTransferAmount("");
+      setTransferNote("");
+      setOpenForm("none");
+    } catch { setError("Could not save transfer."); }
+    finally { setTransferring(false); }
+  }
+
   const [showPresetForm, setShowPresetForm] = useState(false);
   const [presetLabel, setPresetLabel] = useState("");
-  const [presetType, setPresetType] = useState<TransactionItem["type"]>("expense");
+  const [presetType, setPresetType] = useState<Exclude<TransactionItem["type"], "transfer">>("expense");
   const [presetCategory, setPresetCategory] = useState("Food & Tea");
   const [presetAmount, setPresetAmount] = useState("");
   const [presetSource, setPresetSource] = useState("");
@@ -946,6 +971,7 @@ export default function FinancePage() {
               In <span className="font-semibold tabular-nums text-emerald-400">{fmt(totalIncome)}</span> · Out{" "}
               <span className="font-semibold tabular-nums text-red-400">{fmt(totalExpense)}</span>
             </p>
+            <Button size="sm" variant="outline" onClick={() => setOpenForm(openForm === "transfer" ? "none" : "transfer")}>+ Transfer</Button>
             <Button size="sm" onClick={() => setOpenForm(openForm === "transaction" ? "none" : "transaction")}>
               {openForm === "transaction" ? "Cancel" : "+ Add Transaction"}
             </Button>
@@ -986,7 +1012,7 @@ export default function FinancePage() {
                 <form onSubmit={handleAddPreset} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   <Input value={presetLabel} onChange={(e) => setPresetLabel(e.target.value)} placeholder="Label (e.g., Tea)" required />
                   <Input type="number" min="0.01" step="0.01" value={presetAmount} onChange={(e) => setPresetAmount(e.target.value)} placeholder="Amount (₹)" required />
-                  <Select value={presetType} onChange={(e) => setPresetType(e.target.value as TransactionItem["type"])}>
+                  <Select value={presetType} onChange={(e) => setPresetType(e.target.value as Exclude<TransactionItem["type"], "transfer">)}>
                     <option value="expense">Expense</option>
                     <option value="income">Income</option>
                   </Select>
@@ -1013,11 +1039,28 @@ export default function FinancePage() {
             </Card>
           )}
 
+          {openForm === "transfer" && (
+            <Card><CardContent className="pt-5">
+              <form onSubmit={addTransfer} className="grid gap-3 sm:grid-cols-2">
+                <Select aria-label="From account" value={transferFrom} onChange={e => setTransferFrom(e.target.value)} required>
+                  <option value="">From account</option>
+                  {transferSources.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </Select>
+                <Select aria-label="To account" value={transferTo} onChange={e => setTransferTo(e.target.value)} required>
+                  <option value="">To account</option>
+                  {transferSources.filter(a => a.id !== transferFrom).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </Select>
+                <Input type="number" min="0.01" step="0.01" placeholder="Amount (₹)" value={transferAmount} onChange={e => setTransferAmount(e.target.value)} required />
+                <Input placeholder="Note (optional)" value={transferNote} onChange={e => setTransferNote(e.target.value)} />
+                <Button type="submit" disabled={transferring || !transferFrom || !transferTo || transferFrom === transferTo}>Save Transfer</Button>
+              </form>
+            </CardContent></Card>
+          )}
           {openForm === "transaction" && (
             <Card>
               <CardContent className="pt-5">
                 <form onSubmit={handleAddTransaction} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  <Select value={txType} onChange={(e) => setTxType(e.target.value as TransactionItem["type"])}>
+                  <Select value={txType} onChange={(e) => setTxType(e.target.value as Exclude<TransactionItem["type"], "transfer">)}>
                     <option value="income">Income</option>
                     <option value="expense">Expense</option>
                   </Select>
@@ -1058,8 +1101,8 @@ export default function FinancePage() {
                       <p className="truncate text-xs text-muted-foreground">{tx.source || "Unassigned"}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
-                      <span className={cn("text-sm font-semibold tabular-nums", tx.type === "income" ? "text-emerald-400" : "text-red-400")}>
-                        {hideSensitive ? "••••••" : `${tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
+                      <span className={cn("text-sm font-semibold tabular-nums", tx.type === "transfer" ? "text-muted-foreground" : tx.type === "income" ? "text-emerald-400" : "text-red-400")}>
+                        {hideSensitive ? "••••••" : `${tx.type === "transfer" ? "↔ " : tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
                       </span>
                       <Button variant="outline" size="sm" onClick={() => deleteItem("transaction", tx.id)}>Delete</Button>
                     </div>
