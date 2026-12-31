@@ -106,6 +106,10 @@ function CategoryBadge({ category }: { category: string }) {
   );
 }
 
+function makeTempId(): string {
+  return `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
 function EyeIcon({ hidden }: { hidden: boolean }) {
   if (hidden) {
     return (
@@ -253,6 +257,10 @@ export default function FinancePage() {
 
   async function deleteItem(kind: "account" | "cash" | "card" | "recurring" | "transaction" | "preset", id: string) {
     setError(null);
+    if (id.startsWith("temp-")) {
+      if (kind === "transaction") setTransactions((prev) => prev.filter((t) => t.id !== id));
+      return;
+    }
     const res = await fetch(`/api/finance?kind=${kind}&id=${encodeURIComponent(id)}`, {
       method: "DELETE",
       credentials: "include",
@@ -272,17 +280,19 @@ export default function FinancePage() {
   async function toggleRecurring(item: RecurringItem) {
     setError(null);
     const next = !item.active;
-    const res = await fetch("/api/finance", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ kind: "recurring", id: item.id, active: next }),
-    });
-    if (!res.ok) {
-      setError("Could not update recurring item.");
-      return;
-    }
     setRecurring((prev) => prev.map((r) => (r.id === item.id ? { ...r, active: next } : r)));
+    try {
+      const res = await fetch("/api/finance", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ kind: "recurring", id: item.id, active: next }),
+      });
+      if (!res.ok) throw new Error("Could not update recurring item.");
+    } catch {
+      setRecurring((prev) => prev.map((r) => (r.id === item.id ? { ...r, active: item.active } : r)));
+      setError("Could not update recurring item.");
+    }
   }
 
   async function handleAddAccount(e: FormEvent) {
@@ -376,59 +386,101 @@ export default function FinancePage() {
     setOpenForm("none");
   }
 
+  useEffect(() => {
+    function onNew() {
+      if (activeTab === "accounts") setOpenForm("account");
+      else if (activeTab === "recurring") setOpenForm("recurring");
+      else if (activeTab === "transactions") setOpenForm("transaction");
+    }
+    function onEscape() {
+      setOpenForm("none");
+      setShowPresetForm(false);
+      setEditing(null);
+    }
+    window.addEventListener("selfos:new", onNew);
+    window.addEventListener("selfos:escape", onEscape);
+    return () => {
+      window.removeEventListener("selfos:new", onNew);
+      window.removeEventListener("selfos:escape", onEscape);
+    };
+  }, [activeTab]);
+
   async function handleAddTransaction(e: FormEvent) {
     e.preventDefault();
     const amount = Number(txAmount);
     if (!(amount > 0)) return;
     setError(null);
-    const res = await fetch("/api/finance", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        kind: "transaction",
-        type: txType,
-        category: txCategory,
-        amount,
-        source: activeTxSource,
-        description: txDescription.trim(),
-      }),
-    });
-    if (!res.ok) {
-      setError("Could not save transaction.");
-      return;
-    }
-    const created: TransactionItem = await res.json();
-    setTransactions((prev) => [created, ...prev]);
+    const payload = {
+      kind: "transaction",
+      type: txType,
+      category: txCategory,
+      amount,
+      source: activeTxSource,
+      description: txDescription.trim(),
+    };
+    const tempId = makeTempId();
+    const optimistic: TransactionItem = { id: tempId, type: txType, category: txCategory, amount, source: activeTxSource, description: payload.description };
+
+    setTransactions((prev) => [optimistic, ...prev]);
     setTxCategory("Food & Tea");
     setTxAmount("");
     setTxDescription("");
     setOpenForm("none");
+
+    try {
+      const res = await fetch("/api/finance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Could not save transaction.");
+      const created: TransactionItem = await res.json();
+      setTransactions((prev) => prev.map((t) => (t.id === tempId ? created : t)));
+    } catch {
+      setTransactions((prev) => prev.filter((t) => t.id !== tempId));
+      setError("Could not save transaction.");
+    }
   }
 
   async function logPreset(preset: TransactionPreset) {
     setError(null);
     const source = allSources.includes(preset.source) ? preset.source : activeTxSource;
-    const res = await fetch("/api/finance", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        kind: "transaction",
-        type: preset.type,
-        category: preset.category,
-        amount: preset.amount,
-        source,
-        description: preset.label,
-      }),
-    });
-    if (!res.ok) {
-      setError("Could not log preset.");
-      return;
-    }
-    const created: TransactionItem = await res.json();
-    setTransactions((prev) => [created, ...prev]);
+    const tempId = makeTempId();
+    const optimistic: TransactionItem = {
+      id: tempId,
+      type: preset.type,
+      category: preset.category,
+      amount: preset.amount,
+      source,
+      description: preset.label,
+    };
+
+    setTransactions((prev) => [optimistic, ...prev]);
     setLastLogged(`Logged ${preset.label} (${fmt(preset.amount)})`);
+
+    try {
+      const res = await fetch("/api/finance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          kind: "transaction",
+          type: preset.type,
+          category: preset.category,
+          amount: preset.amount,
+          source,
+          description: preset.label,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not log preset.");
+      const created: TransactionItem = await res.json();
+      setTransactions((prev) => prev.map((t) => (t.id === tempId ? created : t)));
+    } catch {
+      setTransactions((prev) => prev.filter((t) => t.id !== tempId));
+      setLastLogged(null);
+      setError("Could not log preset.");
+    }
   }
 
   async function handleAddPreset(e: FormEvent) {

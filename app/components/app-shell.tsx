@@ -2,24 +2,25 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Today" },
-  { href: "/tasks", label: "Focus" },
-  { href: "/habits", label: "Habits" },
-  { href: "/goals", label: "Goals" },
-  { href: "/learning", label: "Learning" },
-  { href: "/finance", label: "Money" },
+  { href: "/dashboard", label: "Today", key: "1" },
+  { href: "/tasks", label: "Focus", key: "2" },
+  { href: "/habits", label: "Habits", key: "3" },
+  { href: "/goals", label: "Goals", key: "4" },
+  { href: "/learning", label: "Learning", key: "5" },
+  { href: "/finance", label: "Money", key: "6" },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session, refetch } = authClient.useSession();
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -35,6 +36,50 @@ export function AppShell({ children }: { children: ReactNode }) {
         window.history.replaceState({}, "", url.pathname + url.search + url.hash);
       });
   }, [pathname, refetch]);
+
+  useEffect(() => {
+    if (pathname === "/login") return;
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.key === "Escape") {
+        setShowShortcuts(false);
+        window.dispatchEvent(new CustomEvent("selfos:escape"));
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowShortcuts((v) => !v);
+        return;
+      }
+
+      if (e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("selfos:new"));
+        return;
+      }
+
+      const match = NAV_ITEMS.find((item) => item.key === e.key);
+      if (match) {
+        e.preventDefault();
+        router.push(match.href);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pathname, router]);
 
   if (pathname === "/login") {
     return <>{children}</>;
@@ -62,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 Sign out
               </Button>
             ) : (
-              <Link href="/login" className="text-xs font-medium text-muted-foreground hover:text-foreground">
+              <Link href="/login" className="text-xs font-medium text-foreground/80 hover:text-foreground">
                 Sign in
               </Link>
             )}
@@ -76,18 +121,29 @@ export function AppShell({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "shrink-0 rounded-lg px-3 py-1.5 text-sm transition-colors",
+                  "flex shrink-0 items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors",
                   active
                     ? "bg-secondary font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
+                    : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
                 )}
               >
-                {item.label}
+                <span>{item.label}</span>
+                <kbd className="hidden rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground lg:inline">
+                  {item.key}
+                </kbd>
               </Link>
             );
           })}
         </nav>
         <div className="hidden border-t border-border p-3 lg:block">
+          <button
+            type="button"
+            onClick={() => setShowShortcuts(true)}
+            className="mb-2 flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
+          >
+            <span>Shortcuts</span>
+            <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px]">?</kbd>
+          </button>
           {session?.user ? (
             <div className="space-y-2">
               <div className="px-2">
@@ -110,6 +166,50 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
         <div className="mx-auto max-w-5xl">{children}</div>
       </main>
+
+      {showShortcuts && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => setShowShortcuts(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Keyboard Shortcuts</h2>
+              <button
+                type="button"
+                onClick={() => setShowShortcuts(false)}
+                className="cursor-pointer rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Esc
+              </button>
+            </div>
+            <div className="space-y-2 text-sm">
+              {NAV_ITEMS.map((item) => (
+                <div key={item.href} className="flex items-center justify-between">
+                  <span className="text-foreground/90">Go to {item.label}</span>
+                  <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">{item.key}</kbd>
+                </div>
+              ))}
+              <div className="my-2 border-t border-border" />
+              <div className="flex items-center justify-between">
+                <span className="text-foreground/90">New item on current page</span>
+                <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">N</kbd>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-foreground/90">Close form / dialog</span>
+                <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">Esc</kbd>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-foreground/90">Toggle this guide</span>
+                <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">?</kbd>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

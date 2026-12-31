@@ -83,27 +83,54 @@ export default function LearningPage() {
       : activeTopic.blocks.filter((b) => b.status === statusFilter)
     : [];
 
+  useEffect(() => {
+    function onNew() {
+      if (activeTopic) setShowBlockForm(true);
+      else setShowTopicForm(true);
+    }
+    function onEscape() {
+      setShowTopicForm(false);
+      setShowBlockForm(false);
+      setExpandedBlockId(null);
+    }
+    window.addEventListener("selfos:new", onNew);
+    window.addEventListener("selfos:escape", onEscape);
+    return () => {
+      window.removeEventListener("selfos:new", onNew);
+      window.removeEventListener("selfos:escape", onEscape);
+    };
+  }, [activeTopic]);
+
   async function handleAddTopic(e: FormEvent) {
     e.preventDefault();
-    if (!topicTitle.trim()) return;
+    const titleVal = topicTitle.trim();
+    const descVal = topicDesc.trim();
+    if (!titleVal) return;
     setError(null);
 
-    const res = await fetch("/api/learning", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ kind: "topic", title: topicTitle.trim(), description: topicDesc.trim() }),
-    });
-    if (!res.ok) {
-      setError("Could not create topic.");
-      return;
-    }
-    const created: LearningTopic = await res.json();
-    setTopics((prev) => [created, ...prev]);
-    setSelectedTopicId(created.id);
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: LearningTopic = { id: tempId, title: titleVal, description: descVal, blocks: [] };
+    setTopics((prev) => [optimistic, ...prev]);
+    setSelectedTopicId(tempId);
     setTopicTitle("");
     setTopicDesc("");
     setShowTopicForm(false);
+
+    try {
+      const res = await fetch("/api/learning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ kind: "topic", title: titleVal, description: descVal }),
+      });
+      if (!res.ok) throw new Error("Could not create topic.");
+      const created: LearningTopic = await res.json();
+      setTopics((prev) => prev.map((t) => (t.id === tempId ? created : t)));
+      setSelectedTopicId((cur) => (cur === tempId ? created.id : cur));
+    } catch {
+      setTopics((prev) => prev.filter((t) => t.id !== tempId));
+      setError("Could not create topic.");
+    }
   }
 
   async function handleDeleteTopic(id: string) {
@@ -128,32 +155,61 @@ export default function LearningPage() {
     if (!activeTopic || !blockTitle.trim()) return;
     setError(null);
 
-    const res = await fetch("/api/learning", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        kind: "block",
-        topicId: activeTopic.id,
-        title: blockTitle.trim(),
-        status: blockStatus,
-        resourceUrl: blockUrl.trim(),
-      }),
-    });
-    if (!res.ok) {
-      setError("Could not add block.");
-      return;
-    }
-    const created: LearningBlock = await res.json();
+    const topicId = activeTopic.id;
+    const titleVal = blockTitle.trim();
+    const urlVal = blockUrl.trim();
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: LearningBlock = {
+      id: tempId,
+      topicId,
+      title: titleVal,
+      status: blockStatus,
+      notes: "",
+      resourceUrl: urlVal,
+      updatedAt: "",
+    };
+
     setTopics((prev) =>
-      prev.map((t) => (t.id === activeTopic.id ? { ...t, blocks: [...t.blocks, created] } : t))
+      prev.map((t) => (t.id === topicId ? { ...t, blocks: [...t.blocks, optimistic] } : t))
     );
-    setExpandedBlockId(created.id);
-    setDraftNotes((prev) => ({ ...prev, [created.id]: "" }));
-    setDraftUrls((prev) => ({ ...prev, [created.id]: created.resourceUrl }));
+    setExpandedBlockId(tempId);
+    setDraftNotes((prev) => ({ ...prev, [tempId]: "" }));
+    setDraftUrls((prev) => ({ ...prev, [tempId]: urlVal }));
     setBlockTitle("");
     setBlockUrl("");
     setShowBlockForm(false);
+
+    try {
+      const res = await fetch("/api/learning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          kind: "block",
+          topicId,
+          title: titleVal,
+          status: blockStatus,
+          resourceUrl: urlVal,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not add block.");
+      const created: LearningBlock = await res.json();
+      setTopics((prev) =>
+        prev.map((t) =>
+          t.id === topicId ? { ...t, blocks: t.blocks.map((b) => (b.id === tempId ? created : b)) } : t
+        )
+      );
+      setExpandedBlockId((cur) => (cur === tempId ? created.id : cur));
+      setDraftNotes((prev) => ({ ...prev, [created.id]: prev[tempId] ?? "" }));
+      setDraftUrls((prev) => ({ ...prev, [created.id]: prev[tempId] ?? created.resourceUrl }));
+    } catch {
+      setTopics((prev) =>
+        prev.map((t) =>
+          t.id === topicId ? { ...t, blocks: t.blocks.filter((b) => b.id !== tempId) } : t
+        )
+      );
+      setError("Could not add block.");
+    }
   }
 
   async function updateBlock(block: LearningBlock, patch: Partial<Pick<LearningBlock, "status" | "notes" | "resourceUrl">>) {

@@ -263,6 +263,21 @@ export default function HabitsPage() {
     setSelectedDate(todayKey);
   }
 
+  useEffect(() => {
+    function onNew() {
+      setShowForm(true);
+    }
+    function onEscape() {
+      setShowForm(false);
+    }
+    window.addEventListener("selfos:new", onNew);
+    window.addEventListener("selfos:escape", onEscape);
+    return () => {
+      window.removeEventListener("selfos:new", onNew);
+      window.removeEventListener("selfos:escape", onEscape);
+    };
+  }, []);
+
   async function handleAdd(e: FormEvent) {
     e.preventDefault();
     const trimmed = name.trim();
@@ -270,23 +285,30 @@ export default function HabitsPage() {
     setError(null);
     const maxGoal = frequency === "per_week" ? 7 : frequency === "per_month" ? 31 : 365;
     const count = frequency === "daily" ? 1 : Math.min(maxGoal, Math.max(1, Number(goalCount) || 1));
+    const payload = { name: trimmed, category, frequency, goalCount: count, target: target.trim() };
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: HabitItem = { id: tempId, ...payload, completedDates: [] };
 
-    const res = await fetch("/api/habits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ name: trimmed, category, frequency, goalCount: count, target: target.trim() }),
-    });
-    if (!res.ok) {
-      setError("Could not save habit. Please try again.");
-      return;
-    }
-    const created: HabitItem = await res.json();
-    setHabits((prev) => [created, ...prev]);
+    setHabits((prev) => [optimistic, ...prev]);
     setName("");
     setGoalCount("3");
     setTarget("");
     setShowForm(false);
+
+    try {
+      const res = await fetch("/api/habits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Could not save habit.");
+      const created: HabitItem = await res.json();
+      setHabits((prev) => prev.map((h) => (h.id === tempId ? created : h)));
+    } catch {
+      setHabits((prev) => prev.filter((h) => h.id !== tempId));
+      setError("Could not save habit. Please try again.");
+    }
   }
 
   async function toggleDate(habitId: string, dateKey: string) {
@@ -324,17 +346,19 @@ export default function HabitsPage() {
 
   async function deleteHabit(id: string) {
     setError(null);
-    const res = await fetch(`/api/habits/${id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    if (!res.ok) {
-      setError("Could not delete habit.");
-      return;
-    }
+    const snapshot = habits;
     setHabits((prev) => prev.filter((h) => h.id !== id));
-    if (selectedHabitFilter === id) {
-      setSelectedHabitFilter("all");
+    if (selectedHabitFilter === id) setSelectedHabitFilter("all");
+    if (id.startsWith("temp-")) return;
+    try {
+      const res = await fetch(`/api/habits/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Could not delete habit.");
+    } catch {
+      setHabits(snapshot);
+      setError("Could not delete habit.");
     }
   }
 

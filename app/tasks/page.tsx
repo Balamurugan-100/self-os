@@ -77,6 +77,8 @@ export default function TasksPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const taskInputRef = useRef<HTMLInputElement | null>(null);
+
   // Add Task form
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
@@ -239,6 +241,23 @@ export default function TasksPage() {
     setCustomMinutes(String(POMO_MINUTES[preset].minutes));
   }
 
+  useEffect(() => {
+    function onNew() {
+      if (tab === "sessions") setTab("today");
+      setTimeout(() => taskInputRef.current?.focus(), 0);
+    }
+    function onEscape() {
+      setShowDetails(false);
+      setShowManual(false);
+    }
+    window.addEventListener("selfos:new", onNew);
+    window.addEventListener("selfos:escape", onEscape);
+    return () => {
+      window.removeEventListener("selfos:new", onNew);
+      window.removeEventListener("selfos:escape", onEscape);
+    };
+  }, [tab]);
+
   async function handleAddTask(e: FormEvent) {
     e.preventDefault();
     const trimmed = title.trim();
@@ -246,20 +265,28 @@ export default function TasksPage() {
     setError(null);
 
     const effectiveDue = tab === "today" ? dueDate || todayKey : dueDate;
-    const res = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ title: trimmed, priority, due: effectiveDue || "", project: project.trim() }),
-    });
-    if (!res.ok) {
-      setError("Could not add task.");
-      return;
-    }
-    const created: TaskItem = await res.json();
-    setTasks((prev) => [created, ...prev]);
+    const payload = { title: trimmed, priority, due: effectiveDue || "", project: project.trim() };
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: TaskItem = { id: tempId, ...payload, completed: false };
+
+    setTasks((prev) => [optimistic, ...prev]);
     setTitle("");
     setProject("");
+
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Could not add task.");
+      const created: TaskItem = await res.json();
+      setTasks((prev) => prev.map((t) => (t.id === tempId ? created : t)));
+    } catch {
+      setTasks((prev) => prev.filter((t) => t.id !== tempId));
+      setError("Could not add task.");
+    }
   }
 
   async function toggleTask(task: TaskItem) {
@@ -280,12 +307,16 @@ export default function TasksPage() {
 
   async function deleteTask(id: string) {
     setError(null);
-    const res = await fetch(`/api/tasks/${id}`, { method: "DELETE", credentials: "include" });
-    if (!res.ok) {
-      setError("Could not delete task.");
-      return;
-    }
+    const snapshot = tasks;
     setTasks((prev) => prev.filter((t) => t.id !== id));
+    if (id.startsWith("temp-")) return;
+    try {
+      const res = await fetch(`/api/tasks/${id}`, { method: "DELETE", credentials: "include" });
+      if (!res.ok) throw new Error("Could not delete task.");
+    } catch {
+      setTasks(snapshot);
+      setError("Could not delete task.");
+    }
   }
 
   async function handleManualAdd(e: FormEvent) {
@@ -506,9 +537,10 @@ export default function TasksPage() {
               <form onSubmit={handleAddTask} className="space-y-3">
                 <div className="flex gap-2">
                   <Input
+                    ref={taskInputRef}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Quick add a task and press Enter..."
+                    placeholder="Quick add a task and press Enter... (N)"
                     required
                   />
                   <Button type="button" variant="outline" size="sm" onClick={() => setShowDetails((v) => !v)} className="h-9 shrink-0">
