@@ -4,123 +4,782 @@ import { useState, type FormEvent } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { cn } from "@/lib/utils";
+
+type FinanceTab = "overview" | "accounts" | "cash" | "cards" | "recurring" | "transactions";
+
+interface AccountItem {
+  id: number;
+  name: string;
+  type: "bank" | "investment";
+  balance: number;
+}
+
+interface CashItem {
+  id: number;
+  name: string;
+  balance: number;
+}
+
+interface CardItem {
+  id: number;
+  name: string;
+  balance: number;
+  last4?: string;
+}
+
+interface RecurringItem {
+  id: number;
+  name: string;
+  category: string;
+  amount: number;
+  dueDay: number;
+  active: boolean;
+}
 
 interface TransactionItem {
   id: number;
   type: "income" | "expense";
   category: string;
   amount: number;
+  source: string;
   description: string;
 }
 
+interface TransactionPreset {
+  id: number;
+  label: string;
+  type: TransactionItem["type"];
+  category: string;
+  amount: number;
+  source: string;
+}
+
+const TABS: { id: FinanceTab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "accounts", label: "Accounts" },
+  { id: "cash", label: "Cash" },
+  { id: "cards", label: "Cards" },
+  { id: "recurring", label: "Recurring" },
+  { id: "transactions", label: "Transactions" },
+];
+
+const RECURRING_CATEGORIES = ["Rent", "MF / SIP", "Loan / EMI", "Subscription", "Utilities", "Other"];
+
+const TRANSACTION_CATEGORIES = [
+  "Food & Tea",
+  "Food & Dining",
+  "Groceries",
+  "Travel",
+  "Bills & Utilities",
+  "Rent",
+  "Shopping",
+  "Health",
+  "MF / SIP",
+  "Loan / EMI",
+  "Salary",
+  "Other",
+];
+
+const CATEGORY_COLORS: Record<string, string> = {
+  "Food & Tea": "bg-amber-100 text-amber-800",
+  "Food & Dining": "bg-orange-100 text-orange-800",
+  Groceries: "bg-lime-100 text-lime-800",
+  Travel: "bg-sky-100 text-sky-800",
+  "Bills & Utilities": "bg-slate-100 text-slate-700",
+  Utilities: "bg-slate-100 text-slate-700",
+  Rent: "bg-rose-100 text-rose-800",
+  "MF / SIP": "bg-indigo-100 text-indigo-800",
+  "Loan / EMI": "bg-red-100 text-red-800",
+  Subscription: "bg-purple-100 text-purple-800",
+  Shopping: "bg-pink-100 text-pink-800",
+  Health: "bg-teal-100 text-teal-800",
+  Salary: "bg-emerald-100 text-emerald-800",
+  Other: "bg-zinc-100 text-zinc-700",
+};
+
+function CategoryBadge({ category }: { category: string }) {
+  const color = CATEGORY_COLORS[category] ?? "bg-zinc-100 text-zinc-700";
+  return (
+    <span className={cn("inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium", color)}>
+      {category}
+    </span>
+  );
+}
+
+function EyeIcon({ hidden }: { hidden: boolean }) {
+  if (hidden) {
+    return (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+        <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+        <path d="m1 1 22 22" />
+        <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 export default function FinancePage() {
-  const [type, setType] = useState<TransactionItem["type"]>("expense");
-  const [category, setCategory] = useState("");
-  const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("");
+  const [activeTab, setActiveTab] = useState<FinanceTab>("overview");
+  const [hideSensitive, setHideSensitive] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+
+  const [accounts, setAccounts] = useState<AccountItem[]>([
+    { id: 1, name: "Primary Checking", type: "bank", balance: 4200 },
+    { id: 2, name: "Savings Account", type: "bank", balance: 12500 },
+    { id: 3, name: "Mutual Funds", type: "investment", balance: 8500 },
+  ]);
+  const [cashItems, setCashItems] = useState<CashItem[]>([
+    { id: 1, name: "Wallet", balance: 150 },
+    { id: 2, name: "Home Reserve", balance: 200 },
+  ]);
+  const [cards, setCards] = useState<CardItem[]>([
+    { id: 1, name: "Main Credit Card", balance: 620, last4: "4821" },
+  ]);
+  const [recurring, setRecurring] = useState<RecurringItem[]>([
+    { id: 1, name: "Apartment Rent", category: "Rent", amount: 1500, dueDay: 1, active: true },
+    { id: 2, name: "Index Fund SIP", category: "MF / SIP", amount: 500, dueDay: 5, active: true },
+    { id: 3, name: "Car Loan EMI", category: "Loan / EMI", amount: 350, dueDay: 10, active: true },
+    { id: 4, name: "Internet & Phone", category: "Utilities", amount: 80, dueDay: 15, active: true },
+  ]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([
-    { id: 1, type: "income", category: "Salary", amount: 3500, description: "Monthly salary" },
-    { id: 2, type: "expense", category: "Rent", amount: 1500, description: "Monthly rent" },
-    { id: 3, type: "expense", category: "Groceries", amount: 400, description: "Weekly groceries" },
+    { id: 1, type: "income", category: "Salary", amount: 3500, source: "Primary Checking", description: "Monthly salary" },
+    { id: 2, type: "expense", category: "Rent", amount: 1500, source: "Primary Checking", description: "Monthly rent" },
+    { id: 3, type: "expense", category: "Groceries", amount: 400, source: "Main Credit Card", description: "Weekly groceries" },
   ]);
 
-  function handleAdd(e: FormEvent) {
-    e.preventDefault();
-    const numeric = Number(amount);
-    if (!category.trim() || !(numeric > 0)) return;
-    setTransactions((prev) => [
-      { id: Date.now(), type, category: category.trim(), amount: numeric, description: description.trim() },
-      ...prev,
-    ]);
-    setCategory("");
-    setAmount("");
-    setDescription("");
-  }
+  // Inline balance edit (shared across Accounts, Cash, Cards)
+  const [editing, setEditing] = useState<{ section: "accounts" | "cash" | "cards"; id: number; value: string } | null>(null);
 
-  function deleteTx(id: number) {
-    setTransactions((prev) => prev.filter((tx) => tx.id !== id));
-  }
+  // Forms state
+  const [accName, setAccName] = useState("");
+  const [accType, setAccType] = useState<AccountItem["type"]>("bank");
+  const [accBalance, setAccBalance] = useState("");
 
+  const [cashName, setCashName] = useState("");
+  const [cashBalance, setCashBalance] = useState("");
+
+  const [cardName, setCardName] = useState("");
+  const [cardBalance, setCardBalance] = useState("");
+  const [cardLast4, setCardLast4] = useState("");
+
+  const [recName, setRecName] = useState("");
+  const [recCategory, setRecCategory] = useState("Rent");
+  const [recAmount, setRecAmount] = useState("");
+  const [recDueDay, setRecDueDay] = useState("1");
+
+  const [txType, setTxType] = useState<TransactionItem["type"]>("expense");
+  const [txCategory, setTxCategory] = useState("Food & Tea");
+  const [txAmount, setTxAmount] = useState("");
+  const [txSource, setTxSource] = useState("Primary Checking");
+  const [txDescription, setTxDescription] = useState("");
+
+  const [presets, setPresets] = useState<TransactionPreset[]>([
+    { id: 1, label: "Tea", type: "expense", category: "Food & Tea", amount: 20, source: "Wallet" },
+    { id: 2, label: "Coffee", type: "expense", category: "Food & Tea", amount: 40, source: "Wallet" },
+    { id: 3, label: "Lunch", type: "expense", category: "Food & Dining", amount: 150, source: "Primary Checking" },
+    { id: 4, label: "Auto / Travel", type: "expense", category: "Travel", amount: 100, source: "Wallet" },
+  ]);
+  const [showPresetForm, setShowPresetForm] = useState(false);
+  const [presetLabel, setPresetLabel] = useState("");
+  const [presetType, setPresetType] = useState<TransactionItem["type"]>("expense");
+  const [presetCategory, setPresetCategory] = useState("Food & Tea");
+  const [presetAmount, setPresetAmount] = useState("");
+  const [presetSource, setPresetSource] = useState("Wallet");
+  const [lastLogged, setLastLogged] = useState<string | null>(null);
+
+  const fmt = (value: number) =>
+    hideSensitive
+      ? "••••••"
+      : `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const bankTotal = accounts.filter((a) => a.type === "bank").reduce((s, a) => s + a.balance, 0);
+  const investmentTotal = accounts.filter((a) => a.type === "investment").reduce((s, a) => s + a.balance, 0);
+  const accountsTotal = bankTotal + investmentTotal;
+  const cashTotal = cashItems.reduce((s, c) => s + c.balance, 0);
+  const cardsDueTotal = cards.reduce((s, c) => s + c.balance, 0);
+  const totalAssets = accountsTotal + cashTotal;
+  const netWorth = totalAssets - cardsDueTotal;
+  const monthlyRecurringTotal = recurring.filter((r) => r.active).reduce((s, r) => s + r.amount, 0);
   const totalIncome = transactions.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
   const totalExpense = transactions.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
-  const net = totalIncome - totalExpense;
+
+  const allSources = [
+    ...accounts.map((a) => a.name),
+    ...cashItems.map((c) => c.name),
+    ...cards.map((c) => c.name),
+  ];
+  const activeTxSource = allSources.includes(txSource) ? txSource : allSources[0] ?? "";
+
+  function switchTab(tab: FinanceTab) {
+    setActiveTab(tab);
+    setShowForm(false);
+    setShowPresetForm(false);
+    setEditing(null);
+    setLastLogged(null);
+  }
+
+  function saveBalance() {
+    if (!editing) return;
+    const value = Number(editing.value);
+    if (!Number.isNaN(value)) {
+      if (editing.section === "accounts") {
+        setAccounts((prev) => prev.map((a) => (a.id === editing.id ? { ...a, balance: value } : a)));
+      } else if (editing.section === "cash") {
+        setCashItems((prev) => prev.map((c) => (c.id === editing.id ? { ...c, balance: value } : c)));
+      } else {
+        setCards((prev) => prev.map((c) => (c.id === editing.id ? { ...c, balance: value } : c)));
+      }
+    }
+    setEditing(null);
+  }
+
+  function handleAddAccount(e: FormEvent) {
+    e.preventDefault();
+    const balance = Number(accBalance);
+    if (!accName.trim() || Number.isNaN(balance)) return;
+    setAccounts((prev) => [...prev, { id: Date.now(), name: accName.trim(), type: accType, balance }]);
+    setAccName("");
+    setAccBalance("");
+    setShowForm(false);
+  }
+
+  function handleAddCash(e: FormEvent) {
+    e.preventDefault();
+    const balance = Number(cashBalance);
+    if (!cashName.trim() || Number.isNaN(balance)) return;
+    setCashItems((prev) => [...prev, { id: Date.now(), name: cashName.trim(), balance }]);
+    setCashName("");
+    setCashBalance("");
+    setShowForm(false);
+  }
+
+  function handleAddCard(e: FormEvent) {
+    e.preventDefault();
+    const balance = Number(cardBalance);
+    if (!cardName.trim() || Number.isNaN(balance)) return;
+    setCards((prev) => [
+      ...prev,
+      { id: Date.now(), name: cardName.trim(), balance, last4: cardLast4.trim() ? cardLast4.trim().slice(-4) : undefined },
+    ]);
+    setCardName("");
+    setCardBalance("");
+    setCardLast4("");
+    setShowForm(false);
+  }
+
+  function handleAddRecurring(e: FormEvent) {
+    e.preventDefault();
+    const amount = Number(recAmount);
+    const dueDay = Math.min(31, Math.max(1, Number(recDueDay) || 1));
+    if (!recName.trim() || !(amount > 0)) return;
+    setRecurring((prev) => [...prev, { id: Date.now(), name: recName.trim(), category: recCategory, amount, dueDay, active: true }]);
+    setRecName("");
+    setRecAmount("");
+    setRecDueDay("1");
+    setShowForm(false);
+  }
+
+  function handleAddTransaction(e: FormEvent) {
+    e.preventDefault();
+    const amount = Number(txAmount);
+    if (!txCategory.trim() || !(amount > 0)) return;
+    setTransactions((prev) => [
+      { id: Date.now(), type: txType, category: txCategory.trim(), amount, source: activeTxSource, description: txDescription.trim() },
+      ...prev,
+    ]);
+    setTxCategory("Food & Tea");
+    setTxAmount("");
+    setTxDescription("");
+    setShowForm(false);
+  }
+
+  function logPreset(preset: TransactionPreset) {
+    const source = allSources.includes(preset.source) ? preset.source : activeTxSource;
+    setTransactions((prev) => [
+      {
+        id: Date.now(),
+        type: preset.type,
+        category: preset.category,
+        amount: preset.amount,
+        source,
+        description: preset.label,
+      },
+      ...prev,
+    ]);
+    setLastLogged(`Logged ${preset.label} (${fmt(preset.amount)})`);
+  }
+
+  function handleAddPreset(e: FormEvent) {
+    e.preventDefault();
+    const amount = Number(presetAmount);
+    if (!presetLabel.trim() || !(amount > 0)) return;
+    const source = allSources.includes(presetSource) ? presetSource : activeTxSource;
+    setPresets((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        label: presetLabel.trim(),
+        type: presetType,
+        category: presetCategory.trim() || presetLabel.trim(),
+        amount,
+        source,
+      },
+    ]);
+    setPresetLabel("");
+    setPresetCategory("Food & Tea");
+    setPresetAmount("");
+    setShowPresetForm(false);
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Finance Tracker</h1>
-        <p className="text-sm text-muted-foreground">Track income, expenses, and net balance.</p>
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Finance</h1>
+          <p className="text-sm text-muted-foreground">Track accounts, cash, cards, recurring bills, and transactions.</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setHideSensitive((v) => !v);
+            setLastLogged(null);
+          }}
+          aria-label={hideSensitive ? "Show amounts" : "Hide amounts"}
+          title={hideSensitive ? "Show sensitive amounts" : "Hide sensitive amounts"}
+          className="shrink-0 gap-2"
+        >
+          <EyeIcon hidden={hideSensitive} />
+          <span className="hidden sm:inline">{hideSensitive ? "Show" : "Hide"}</span>
+        </Button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card>
-          <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Income</CardTitle></CardHeader>
-          <CardContent><p className="text-2xl font-bold text-emerald-600">${totalIncome.toFixed(2)}</p></CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Expenses</CardTitle></CardHeader>
-          <CardContent><p className="text-2xl font-bold text-red-600">${totalExpense.toFixed(2)}</p></CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Net</CardTitle></CardHeader>
-          <CardContent><p className="text-2xl font-bold">${net.toFixed(2)}</p></CardContent>
-        </Card>
+      {/* Tabs */}
+      <div className="flex gap-1 overflow-x-auto border-b border-border pb-px">
+        {TABS.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => switchTab(tab.id)}
+              className={cn(
+                "shrink-0 cursor-pointer border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+                active
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Add Transaction</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleAdd} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Type</label>
-              <Select value={type} onChange={(e) => setType(e.target.value as TransactionItem["type"])}>
-                <option value="income">Income</option>
-                <option value="expense">Expense</option>
-              </Select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Category</label>
-              <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g., Salary, Rent" required />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Amount</label>
-              <Input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" required />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Description</label>
-              <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional note" />
-            </div>
-            <div className="sm:col-span-2 lg:col-span-4">
-              <Button type="submit">Add Transaction</Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      {transactions.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No transactions yet.</p>
-      ) : (
-        <div className="space-y-2">
-          {transactions.map((tx) => (
-            <Card key={tx.id}>
-              <div className="flex items-center justify-between gap-3 p-4">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{tx.category}</p>
-                  {tx.description && <p className="truncate text-xs text-muted-foreground">{tx.description}</p>}
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <span className={`text-sm font-semibold ${tx.type === "income" ? "text-emerald-600" : "text-red-600"}`}>
-                    {tx.type === "income" ? "+" : "-"}${tx.amount.toFixed(2)}
-                  </span>
-                  <Button variant="outline" size="sm" onClick={() => deleteTx(tx.id)}>
-                    Delete
-                  </Button>
-                </div>
-              </div>
+      {/* Overview Tab */}
+      {activeTab === "overview" && (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Card>
+              <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Total Assets</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold">{fmt(totalAssets)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Accounts + Cash (net after cards: {fmt(netWorth)})</p>
+              </CardContent>
             </Card>
-          ))}
+            <Card className="cursor-pointer transition-colors hover:border-primary/40" onClick={() => switchTab("accounts")}>
+              <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Accounts Total</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold">{fmt(accountsTotal)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Bank {fmt(bankTotal)} · MF {fmt(investmentTotal)}</p>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer transition-colors hover:border-primary/40" onClick={() => switchTab("cash")}>
+              <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Cash</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold">{fmt(cashTotal)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{cashItems.length} wallets</p>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer transition-colors hover:border-primary/40" onClick={() => switchTab("cards")}>
+              <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Cards Due</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold text-amber-700">{fmt(cardsDueTotal)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{cards.length} cards</p>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer transition-colors hover:border-primary/40" onClick={() => switchTab("recurring")}>
+              <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Monthly Recurring</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold text-red-600">{fmt(monthlyRecurringTotal)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{recurring.filter((r) => r.active).length} active bills</p>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer transition-colors hover:border-primary/40" onClick={() => switchTab("transactions")}>
+              <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">This Month Flow</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold">{fmt(totalIncome - totalExpense)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">In {fmt(totalIncome)} · Out {fmt(totalExpense)}</p>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* Accounts Tab */}
+      {activeTab === "accounts" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-muted-foreground">
+              Total: <span className="font-semibold text-foreground">{fmt(accountsTotal)}</span>
+            </p>
+            <Button size="sm" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? "Cancel" : "+ Add Account"}
+            </Button>
+          </div>
+
+          {showForm && (
+            <Card>
+              <CardContent className="pt-5">
+                <form onSubmit={handleAddAccount} className="grid gap-3 sm:grid-cols-3">
+                  <Input value={accName} onChange={(e) => setAccName(e.target.value)} placeholder="Account name" required />
+                  <Select value={accType} onChange={(e) => setAccType(e.target.value as AccountItem["type"])}>
+                    <option value="bank">Bank Account</option>
+                    <option value="investment">Investment / MF</option>
+                  </Select>
+                  <Input type="number" step="0.01" value={accBalance} onChange={(e) => setAccBalance(e.target.value)} placeholder="Balance" required />
+                  <div className="sm:col-span-3"><Button type="submit" size="sm">Save Account</Button></div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="space-y-2">
+            {accounts.map((acc) => (
+              <Card key={acc.id}>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div>
+                    <p className="text-sm font-medium">{acc.name}</p>
+                    <p className="text-xs text-muted-foreground">{acc.type === "bank" ? "Bank Account" : "Investment / MF"}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {editing?.section === "accounts" && editing.id === acc.id ? (
+                      <>
+                        <Input type="number" step="0.01" className="w-28" value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} autoFocus />
+                        <Button size="sm" onClick={saveBalance}>Save</Button>
+                        <Button variant="outline" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-sm font-semibold">{fmt(acc.balance)}</span>
+                        <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "accounts", id: acc.id, value: String(acc.balance) })}>Edit</Button>
+                        <Button variant="outline" size="sm" onClick={() => setAccounts((prev) => prev.filter((a) => a.id !== acc.id))}>Delete</Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Cash Tab */}
+      {activeTab === "cash" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-muted-foreground">
+              Total Cash: <span className="font-semibold text-foreground">{fmt(cashTotal)}</span>
+            </p>
+            <Button size="sm" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? "Cancel" : "+ Add Cash"}
+            </Button>
+          </div>
+
+          {showForm && (
+            <Card>
+              <CardContent className="pt-5">
+                <form onSubmit={handleAddCash} className="grid gap-3 sm:grid-cols-2">
+                  <Input value={cashName} onChange={(e) => setCashName(e.target.value)} placeholder="e.g., Wallet, Home reserve" required />
+                  <Input type="number" step="0.01" value={cashBalance} onChange={(e) => setCashBalance(e.target.value)} placeholder="Amount" required />
+                  <div className="sm:col-span-2"><Button type="submit" size="sm">Save Cash</Button></div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="space-y-2">
+            {cashItems.map((item) => (
+              <Card key={item.id}>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <p className="text-sm font-medium">{item.name}</p>
+                  <div className="flex items-center gap-2">
+                    {editing?.section === "cash" && editing.id === item.id ? (
+                      <>
+                        <Input type="number" step="0.01" className="w-28" value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} autoFocus />
+                        <Button size="sm" onClick={saveBalance}>Save</Button>
+                        <Button variant="outline" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-sm font-semibold">{fmt(item.balance)}</span>
+                        <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "cash", id: item.id, value: String(item.balance) })}>Edit</Button>
+                        <Button variant="outline" size="sm" onClick={() => setCashItems((prev) => prev.filter((c) => c.id !== item.id))}>Delete</Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Cards Tab */}
+      {activeTab === "cards" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-muted-foreground">
+              Total Due: <span className="font-semibold text-amber-700">{fmt(cardsDueTotal)}</span>
+            </p>
+            <Button size="sm" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? "Cancel" : "+ Add Card"}
+            </Button>
+          </div>
+
+          {showForm && (
+            <Card>
+              <CardContent className="pt-5">
+                <form onSubmit={handleAddCard} className="grid gap-3 sm:grid-cols-3">
+                  <Input value={cardName} onChange={(e) => setCardName(e.target.value)} placeholder="Card name" required />
+                  <Input type="number" step="0.01" value={cardBalance} onChange={(e) => setCardBalance(e.target.value)} placeholder="Current due" required />
+                  <Input value={cardLast4} onChange={(e) => setCardLast4(e.target.value)} placeholder="Last 4 digits (optional)" maxLength={4} />
+                  <div className="sm:col-span-3"><Button type="submit" size="sm">Save Card</Button></div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="space-y-2">
+            {cards.map((card) => (
+              <Card key={card.id}>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div>
+                    <p className="text-sm font-medium">{card.name}</p>
+                    {card.last4 && (
+                      <p className="text-xs text-muted-foreground">{hideSensitive ? "•••• ••••" : `•••• ${card.last4}`}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {editing?.section === "cards" && editing.id === card.id ? (
+                      <>
+                        <Input type="number" step="0.01" className="w-28" value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} autoFocus />
+                        <Button size="sm" onClick={saveBalance}>Save</Button>
+                        <Button variant="outline" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-sm font-semibold text-amber-700">{fmt(card.balance)}</span>
+                        <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "cards", id: card.id, value: String(card.balance) })}>Edit</Button>
+                        <Button variant="outline" size="sm" onClick={() => setCards((prev) => prev.filter((c) => c.id !== card.id))}>Delete</Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Recurring Tab */}
+      {activeTab === "recurring" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-muted-foreground">
+              Monthly Total: <span className="font-semibold text-red-600">{fmt(monthlyRecurringTotal)}/mo</span>
+            </p>
+            <Button size="sm" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? "Cancel" : "+ Add Recurring"}
+            </Button>
+          </div>
+
+          {showForm && (
+            <Card>
+              <CardContent className="pt-5">
+                <form onSubmit={handleAddRecurring} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Input value={recName} onChange={(e) => setRecName(e.target.value)} placeholder="e.g., Rent, SIP, Loan" required />
+                  <Select value={recCategory} onChange={(e) => setRecCategory(e.target.value)}>
+                    {RECURRING_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </Select>
+                  <Input type="number" min="0.01" step="0.01" value={recAmount} onChange={(e) => setRecAmount(e.target.value)} placeholder="Amount / month" required />
+                  <Input type="number" min="1" max="31" value={recDueDay} onChange={(e) => setRecDueDay(e.target.value)} placeholder="Due day" />
+                  <div className="sm:col-span-2 lg:col-span-4"><Button type="submit" size="sm">Save Recurring</Button></div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="space-y-2">
+            {recurring.map((item) => (
+              <Card key={item.id}>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="space-y-1">
+                    <p className={cn("text-sm font-medium", !item.active ? "text-muted-foreground line-through" : undefined)}>{item.name}</p>
+                    <div className="flex items-center gap-2">
+                      <CategoryBadge category={item.category} />
+                      <span className="text-xs text-muted-foreground">Due day {item.dueDay}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={cn("text-sm font-semibold", item.active ? "text-red-600" : "text-muted-foreground")}>
+                      {fmt(item.amount)}/mo
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setRecurring((prev) => prev.map((r) => (r.id === item.id ? { ...r, active: !r.active } : r)))}
+                    >
+                      {item.active ? "Pause" : "Resume"}
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setRecurring((prev) => prev.filter((r) => r.id !== item.id))}>Delete</Button>
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Transactions Tab */}
+      {activeTab === "transactions" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">
+              In <span className="font-semibold text-emerald-600">{fmt(totalIncome)}</span> · Out{" "}
+              <span className="font-semibold text-red-600">{fmt(totalExpense)}</span>
+            </p>
+            <Button size="sm" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? "Cancel" : "+ Add Transaction"}
+            </Button>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">1-click log:</span>
+              {presets.map((preset) => (
+                <div key={preset.id} className="inline-flex items-center overflow-hidden rounded-md border border-input bg-card">
+                  <button
+                    type="button"
+                    onClick={() => logPreset(preset)}
+                    className="cursor-pointer px-2.5 py-1 text-xs font-medium transition-colors hover:bg-accent"
+                  >
+                    {preset.label} · {hideSensitive ? "•••" : `₹${preset.amount}`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPresets((prev) => prev.filter((p) => p.id !== preset.id))}
+                    aria-label={`Remove ${preset.label} preset`}
+                    className="cursor-pointer border-l border-input px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <Button variant="secondary" size="sm" onClick={() => setShowPresetForm((v) => !v)}>
+                {showPresetForm ? "Cancel" : "+ Preset"}
+              </Button>
+            </div>
+            {lastLogged && <p className="text-xs font-medium text-emerald-600">{lastLogged}</p>}
+          </div>
+
+          {showPresetForm && (
+            <Card>
+              <CardContent className="pt-5">
+                <form onSubmit={handleAddPreset} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <Input value={presetLabel} onChange={(e) => setPresetLabel(e.target.value)} placeholder="Label (e.g., Tea)" required />
+                  <Input type="number" min="0.01" step="0.01" value={presetAmount} onChange={(e) => setPresetAmount(e.target.value)} placeholder="Amount (₹)" required />
+                  <Select value={presetType} onChange={(e) => setPresetType(e.target.value as TransactionItem["type"])}>
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                  </Select>
+                  <Select
+                    value={allSources.includes(presetSource) ? presetSource : activeTxSource}
+                    onChange={(e) => setPresetSource(e.target.value)}
+                  >
+                    {allSources.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </Select>
+                  <Select value={presetCategory} onChange={(e) => setPresetCategory(e.target.value)}>
+                    {TRANSACTION_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </Select>
+                  <div className="sm:col-span-2 lg:col-span-5"><Button type="submit" size="sm">Save Preset</Button></div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          {showForm && (
+            <Card>
+              <CardContent className="pt-5">
+                <form onSubmit={handleAddTransaction} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <Select value={txType} onChange={(e) => setTxType(e.target.value as TransactionItem["type"])}>
+                    <option value="income">Income</option>
+                    <option value="expense">Expense</option>
+                  </Select>
+                  <Select value={activeTxSource} onChange={(e) => setTxSource(e.target.value)}>
+                    {allSources.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </Select>
+                  <Select value={txCategory} onChange={(e) => setTxCategory(e.target.value)}>
+                    {TRANSACTION_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </Select>
+                  <Input type="number" min="0.01" step="0.01" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} placeholder="Amount (₹)" autoFocus required />
+                  <Input value={txDescription} onChange={(e) => setTxDescription(e.target.value)} placeholder="Note (optional)" />
+                  <div className="sm:col-span-2 lg:col-span-5"><Button type="submit" size="sm">Save Transaction</Button></div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="space-y-2">
+            {transactions.map((tx) => (
+              <Card key={tx.id}>
+                <div className="flex items-center justify-between gap-3 p-4">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-medium">{tx.description || tx.category}</p>
+                      <CategoryBadge category={tx.category} />
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground">{tx.source}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className={cn("text-sm font-semibold", tx.type === "income" ? "text-emerald-600" : "text-red-600")}>
+                      {hideSensitive ? "••••••" : `${tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
+                    </span>
+                    <Button variant="outline" size="sm" onClick={() => setTransactions((prev) => prev.filter((item) => item.id !== tx.id))}>Delete</Button>
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
         </div>
       )}
     </div>
