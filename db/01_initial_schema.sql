@@ -1,5 +1,5 @@
 -- Initial database schema for the Things Portal
--- Categories: Reading, Learning, Finance, Health, Time, Tasks, Goals
+-- Categories: Reading, Learning, Finance, Habits, Time, Tasks, Goals
 -- Auth: Better Auth (manages user, session, account, verification tables in Neon)
 
 -- Enable UUID extension
@@ -38,18 +38,76 @@ CREATE TABLE IF NOT EXISTS learning (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- Finance table - transactions, budgets, financial tracking
+-- Finance table - transactions
 CREATE TABLE IF NOT EXISTS finance (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   user_id TEXT NOT NULL,
   type VARCHAR(50) NOT NULL DEFAULT 'expense', -- income, expense
-  category VARCHAR(100) NOT NULL, -- e.g., salary, groceries, rent, investment
+  category VARCHAR(100) NOT NULL,
   amount DECIMAL(12, 2) NOT NULL,
+  source VARCHAR(255) NOT NULL DEFAULT '',
   description TEXT,
   date TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
   tags TEXT[],
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Finance accounts - bank accounts and investments/MF
+CREATE TABLE IF NOT EXISTS finance_accounts (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id TEXT NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  type VARCHAR(30) NOT NULL DEFAULT 'bank', -- bank, investment
+  balance DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Finance cash wallets
+CREATE TABLE IF NOT EXISTS finance_cash (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id TEXT NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  balance DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Finance cards (liabilities / current due)
+CREATE TABLE IF NOT EXISTS finance_cards (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id TEXT NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  balance DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  last4 VARCHAR(4),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Finance recurring monthly payments (rent, MF/SIP, loan/EMI, subscriptions, etc.)
+CREATE TABLE IF NOT EXISTS finance_recurring (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id TEXT NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  category VARCHAR(100) NOT NULL,
+  amount DECIMAL(12, 2) NOT NULL,
+  due_day INTEGER NOT NULL CHECK (due_day >= 1 AND due_day <= 31),
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Finance 1-click transaction presets (e.g., Tea - 20)
+CREATE TABLE IF NOT EXISTS finance_presets (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id TEXT NOT NULL,
+  label VARCHAR(255) NOT NULL,
+  type VARCHAR(50) NOT NULL DEFAULT 'expense', -- income, expense
+  category VARCHAR(100) NOT NULL,
+  amount DECIMAL(12, 2) NOT NULL,
+  source VARCHAR(255) NOT NULL DEFAULT '',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
 -- Budget table - monthly/yearly budgets
@@ -67,32 +125,27 @@ CREATE TABLE IF NOT EXISTS budgets (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- Health table - health metrics, workouts, tracking
-CREATE TABLE IF NOT EXISTS health (
+-- Habits table - daily/weekly/custom-goal habits (workouts, sleep, water, mindfulness, etc.)
+CREATE TABLE IF NOT EXISTS habits (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   user_id TEXT NOT NULL,
-  type VARCHAR(50) NOT NULL, -- e.g., workout, metric, appointment
-  title VARCHAR(500) NOT NULL,
-  description TEXT,
-  date TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
-  duration INTEGER, -- in minutes
-  calories_burned INTEGER,
-  tags TEXT[],
+  name VARCHAR(255) NOT NULL,
+  category VARCHAR(100) NOT NULL DEFAULT 'Health',
+  frequency VARCHAR(20) NOT NULL DEFAULT 'daily', -- daily, per_week, per_month, every_n_days
+  goal_count INTEGER NOT NULL DEFAULT 1, -- e.g. 3 for 3 days/week, 2 for every 2 days
+  target VARCHAR(100), -- optional target note e.g. "30 min", "2 L"
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- Health metrics table - specific metrics (heart rate, sleep, etc.)
-CREATE TABLE IF NOT EXISTS health_metrics (
+-- Habit logs table - date completions per habit
+CREATE TABLE IF NOT EXISTS habit_logs (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  habit_id UUID NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL,
-  metric_type VARCHAR(50) NOT NULL, -- e.g., heart_rate, sleep, weight, blood_pressure
-  value DECIMAL(10, 2) NOT NULL,
-  unit VARCHAR(50) NOT NULL, -- e.g., bpm, kg, hrs, mmHg
-  recorded_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
-  notes TEXT,
+  completed_date DATE NOT NULL,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+  UNIQUE (habit_id, completed_date)
 );
 
 -- Time tracking table - time entries, focus sessions
@@ -150,10 +203,14 @@ CREATE INDEX IF NOT EXISTS idx_learning_user_id ON learning(user_id);
 CREATE INDEX IF NOT EXISTS idx_learning_status ON learning(status);
 CREATE INDEX IF NOT EXISTS idx_finance_user_id ON finance(user_id);
 CREATE INDEX IF NOT EXISTS idx_finance_date ON finance(date);
+CREATE INDEX IF NOT EXISTS idx_finance_accounts_user_id ON finance_accounts(user_id);
+CREATE INDEX IF NOT EXISTS idx_finance_cash_user_id ON finance_cash(user_id);
+CREATE INDEX IF NOT EXISTS idx_finance_cards_user_id ON finance_cards(user_id);
+CREATE INDEX IF NOT EXISTS idx_finance_recurring_user_id ON finance_recurring(user_id);
+CREATE INDEX IF NOT EXISTS idx_finance_presets_user_id ON finance_presets(user_id);
 CREATE INDEX IF NOT EXISTS idx_budgets_user_id ON budgets(user_id);
-CREATE INDEX IF NOT EXISTS idx_health_user_id ON health(user_id);
-CREATE INDEX IF NOT EXISTS idx_health_metrics_user_id ON health_metrics(user_id);
-CREATE INDEX IF NOT EXISTS idx_health_metrics_type ON health_metrics(metric_type);
+CREATE INDEX IF NOT EXISTS idx_habits_user_id ON habits(user_id);
+CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
 CREATE INDEX IF NOT EXISTS idx_time_entries_user_id ON time_entries(user_id);
 CREATE INDEX IF NOT EXISTS idx_time_entries_date ON time_entries(start_time);
 CREATE INDEX IF NOT EXISTS idx_tasks_user_id ON tasks(user_id);
