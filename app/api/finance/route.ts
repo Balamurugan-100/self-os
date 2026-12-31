@@ -1,0 +1,191 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getSql } from "@/lib/db";
+import { getSessionUser } from "@/lib/session";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function GET(request: NextRequest) {
+  const user = await getSessionUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const sql = getSql();
+  const [accounts, cash, cards, recurring, transactions, presets] = await Promise.all([
+    sql`SELECT id, name, type, balance FROM finance_accounts WHERE user_id = ${user.id} ORDER BY created_at ASC`,
+    sql`SELECT id, name, balance FROM finance_cash WHERE user_id = ${user.id} ORDER BY created_at ASC`,
+    sql`SELECT id, name, balance, last4 FROM finance_cards WHERE user_id = ${user.id} ORDER BY created_at ASC`,
+    sql`SELECT id, name, category, amount, due_day, active FROM finance_recurring WHERE user_id = ${user.id} ORDER BY due_day ASC, created_at ASC`,
+    sql`SELECT id, type, category, amount, source, description, date FROM finance WHERE user_id = ${user.id} ORDER BY date DESC, created_at DESC`,
+    sql`SELECT id, label, type, category, amount, source FROM finance_presets WHERE user_id = ${user.id} ORDER BY created_at ASC`,
+  ]);
+
+  return NextResponse.json({
+    accounts: accounts.map((a) => ({ id: String(a.id), name: String(a.name), type: String(a.type), balance: Number(a.balance) })),
+    cash: cash.map((c) => ({ id: String(c.id), name: String(c.name), balance: Number(c.balance) })),
+    cards: cards.map((c) => ({ id: String(c.id), name: String(c.name), balance: Number(c.balance), last4: c.last4 ? String(c.last4) : undefined })),
+    recurring: recurring.map((r) => ({ id: String(r.id), name: String(r.name), category: String(r.category), amount: Number(r.amount), dueDay: Number(r.due_day), active: Boolean(r.active) })),
+    transactions: transactions.map((t) => ({ id: String(t.id), type: String(t.type), category: String(t.category), amount: Number(t.amount), source: String(t.source ?? ""), description: String(t.description ?? "") })),
+    presets: presets.map((p) => ({ id: String(p.id), label: String(p.label), type: String(p.type), category: String(p.category), amount: Number(p.amount), source: String(p.source ?? "") })),
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const user = await getSessionUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await request.json();
+  const kind = String(body?.kind ?? "");
+  const sql = getSql();
+
+  if (kind === "account") {
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    const type = body?.type === "investment" ? "investment" : "bank";
+    const balance = Number(body?.balance);
+    if (!name || Number.isNaN(balance)) return NextResponse.json({ error: "Invalid account data" }, { status: 400 });
+    const [row] = await sql`
+      INSERT INTO finance_accounts (user_id, name, type, balance)
+      VALUES (${user.id}, ${name}, ${type}, ${balance})
+      RETURNING id, name, type, balance
+    `;
+    return NextResponse.json({ id: String(row.id), name: String(row.name), type: String(row.type), balance: Number(row.balance) }, { status: 201 });
+  }
+
+  if (kind === "cash") {
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    const balance = Number(body?.balance);
+    if (!name || Number.isNaN(balance)) return NextResponse.json({ error: "Invalid cash data" }, { status: 400 });
+    const [row] = await sql`
+      INSERT INTO finance_cash (user_id, name, balance)
+      VALUES (${user.id}, ${name}, ${balance})
+      RETURNING id, name, balance
+    `;
+    return NextResponse.json({ id: String(row.id), name: String(row.name), balance: Number(row.balance) }, { status: 201 });
+  }
+
+  if (kind === "card") {
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    const balance = Number(body?.balance);
+    const last4 = typeof body?.last4 === "string" && body.last4.trim() ? body.last4.trim().slice(-4) : null;
+    if (!name || Number.isNaN(balance)) return NextResponse.json({ error: "Invalid card data" }, { status: 400 });
+    const [row] = await sql`
+      INSERT INTO finance_cards (user_id, name, balance, last4)
+      VALUES (${user.id}, ${name}, ${balance}, ${last4})
+      RETURNING id, name, balance, last4
+    `;
+    return NextResponse.json({ id: String(row.id), name: String(row.name), balance: Number(row.balance), last4: row.last4 ? String(row.last4) : undefined }, { status: 201 });
+  }
+
+  if (kind === "recurring") {
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    const category = typeof body?.category === "string" && body.category.trim() ? body.category.trim() : "Other";
+    const amount = Number(body?.amount);
+    const dueDay = Math.min(31, Math.max(1, Number(body?.dueDay) || 1));
+    if (!name || !(amount > 0)) return NextResponse.json({ error: "Invalid recurring item" }, { status: 400 });
+    const [row] = await sql`
+      INSERT INTO finance_recurring (user_id, name, category, amount, due_day, active)
+      VALUES (${user.id}, ${name}, ${category}, ${amount}, ${dueDay}, TRUE)
+      RETURNING id, name, category, amount, due_day, active
+    `;
+    return NextResponse.json({ id: String(row.id), name: String(row.name), category: String(row.category), amount: Number(row.amount), dueDay: Number(row.due_day), active: Boolean(row.active) }, { status: 201 });
+  }
+
+  if (kind === "transaction") {
+    const type = body?.type === "income" ? "income" : "expense";
+    const category = typeof body?.category === "string" && body.category.trim() ? body.category.trim() : "Other";
+    const amount = Number(body?.amount);
+    const source = typeof body?.source === "string" ? body.source.trim() : "";
+    const description = typeof body?.description === "string" ? body.description.trim() : "";
+    if (!(amount > 0)) return NextResponse.json({ error: "Amount must be greater than 0" }, { status: 400 });
+    const [row] = await sql`
+      INSERT INTO finance (user_id, type, category, amount, source, description)
+      VALUES (${user.id}, ${type}, ${category}, ${amount}, ${source}, ${description})
+      RETURNING id, type, category, amount, source, description
+    `;
+    return NextResponse.json({ id: String(row.id), type: String(row.type), category: String(row.category), amount: Number(row.amount), source: String(row.source ?? ""), description: String(row.description ?? "") }, { status: 201 });
+  }
+
+  if (kind === "preset") {
+    const label = typeof body?.label === "string" ? body.label.trim() : "";
+    const type = body?.type === "income" ? "income" : "expense";
+    const category = typeof body?.category === "string" && body.category.trim() ? body.category.trim() : "Other";
+    const amount = Number(body?.amount);
+    const source = typeof body?.source === "string" ? body.source.trim() : "";
+    if (!label || !(amount > 0)) return NextResponse.json({ error: "Invalid preset data" }, { status: 400 });
+    const [row] = await sql`
+      INSERT INTO finance_presets (user_id, label, type, category, amount, source)
+      VALUES (${user.id}, ${label}, ${type}, ${category}, ${amount}, ${source})
+      RETURNING id, label, type, category, amount, source
+    `;
+    return NextResponse.json({ id: String(row.id), label: String(row.label), type: String(row.type), category: String(row.category), amount: Number(row.amount), source: String(row.source ?? "") }, { status: 201 });
+  }
+
+  return NextResponse.json({ error: "Unknown kind" }, { status: 400 });
+}
+
+export async function PATCH(request: NextRequest) {
+  const user = await getSessionUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await request.json();
+  const kind = String(body?.kind ?? "");
+  const id = String(body?.id ?? "");
+  if (!UUID_RE.test(id)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+
+  const sql = getSql();
+
+  if (kind === "account" || kind === "cash" || kind === "card") {
+    const balance = Number(body?.balance);
+    if (Number.isNaN(balance)) return NextResponse.json({ error: "Invalid balance" }, { status: 400 });
+
+    const rows =
+      kind === "account"
+        ? await sql`UPDATE finance_accounts SET balance = ${balance}, updated_at = NOW() WHERE id = ${id} AND user_id = ${user.id} RETURNING id, balance`
+        : kind === "cash"
+          ? await sql`UPDATE finance_cash SET balance = ${balance}, updated_at = NOW() WHERE id = ${id} AND user_id = ${user.id} RETURNING id, balance`
+          : await sql`UPDATE finance_cards SET balance = ${balance}, updated_at = NOW() WHERE id = ${id} AND user_id = ${user.id} RETURNING id, balance`;
+
+    if (rows.length === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json({ id: String(rows[0].id), balance: Number(rows[0].balance) });
+  }
+
+  if (kind === "recurring") {
+    const active = Boolean(body?.active);
+    const rows = await sql`
+      UPDATE finance_recurring SET active = ${active}, updated_at = NOW()
+      WHERE id = ${id} AND user_id = ${user.id}
+      RETURNING id, active
+    `;
+    if (rows.length === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json({ id: String(rows[0].id), active: Boolean(rows[0].active) });
+  }
+
+  return NextResponse.json({ error: "Unknown kind" }, { status: 400 });
+}
+
+export async function DELETE(request: NextRequest) {
+  const user = await getSessionUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const kind = request.nextUrl.searchParams.get("kind") ?? "";
+  const id = request.nextUrl.searchParams.get("id") ?? "";
+  if (!UUID_RE.test(id)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+
+  const sql = getSql();
+  const rows =
+    kind === "account"
+      ? await sql`DELETE FROM finance_accounts WHERE id = ${id} AND user_id = ${user.id} RETURNING id`
+      : kind === "cash"
+        ? await sql`DELETE FROM finance_cash WHERE id = ${id} AND user_id = ${user.id} RETURNING id`
+        : kind === "card"
+          ? await sql`DELETE FROM finance_cards WHERE id = ${id} AND user_id = ${user.id} RETURNING id`
+          : kind === "recurring"
+            ? await sql`DELETE FROM finance_recurring WHERE id = ${id} AND user_id = ${user.id} RETURNING id`
+            : kind === "transaction"
+              ? await sql`DELETE FROM finance WHERE id = ${id} AND user_id = ${user.id} RETURNING id`
+              : kind === "preset"
+                ? await sql`DELETE FROM finance_presets WHERE id = ${id} AND user_id = ${user.id} RETURNING id`
+                : null;
+
+  if (!rows) return NextResponse.json({ error: "Unknown kind" }, { status: 400 });
+  if (rows.length === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  return NextResponse.json({ ok: true });
+}

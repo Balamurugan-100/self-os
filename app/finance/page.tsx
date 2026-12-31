@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
@@ -9,27 +10,27 @@ import { cn } from "@/lib/utils";
 type FinanceTab = "overview" | "accounts" | "recurring" | "transactions";
 
 interface AccountItem {
-  id: number;
+  id: string;
   name: string;
   type: "bank" | "investment";
   balance: number;
 }
 
 interface CashItem {
-  id: number;
+  id: string;
   name: string;
   balance: number;
 }
 
 interface CardItem {
-  id: number;
+  id: string;
   name: string;
   balance: number;
   last4?: string;
 }
 
 interface RecurringItem {
-  id: number;
+  id: string;
   name: string;
   category: string;
   amount: number;
@@ -38,7 +39,7 @@ interface RecurringItem {
 }
 
 interface TransactionItem {
-  id: number;
+  id: string;
   type: "income" | "expense";
   category: string;
   amount: number;
@@ -47,7 +48,7 @@ interface TransactionItem {
 }
 
 interface TransactionPreset {
-  id: number;
+  id: string;
   label: string;
   type: TransactionItem["type"];
   category: string;
@@ -127,6 +128,9 @@ function EyeIcon({ hidden }: { hidden: boolean }) {
 export default function FinancePage() {
   const [activeTab, setActiveTab] = useState<FinanceTab>("overview");
   const [hideSensitive, setHideSensitive] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [unauthorized, setUnauthorized] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [openForm, setOpenForm] = useState<"none" | "account" | "cash" | "card" | "recurring" | "transaction">("none");
 
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
@@ -136,7 +140,27 @@ export default function FinancePage() {
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [presets, setPresets] = useState<TransactionPreset[]>([]);
 
-  const [editing, setEditing] = useState<{ section: "accounts" | "cash" | "cards"; id: number; value: string } | null>(null);
+  const [editing, setEditing] = useState<{ section: "accounts" | "cash" | "cards"; id: string; value: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/finance", { credentials: "include" })
+      .then(async (res) => {
+        if (res.status === 401) {
+          setUnauthorized(true);
+          return;
+        }
+        if (!res.ok) throw new Error("Failed to load finance data");
+        const data = await res.json();
+        setAccounts(data.accounts ?? []);
+        setCashItems(data.cash ?? []);
+        setCards(data.cards ?? []);
+        setRecurring(data.recurring ?? []);
+        setTransactions(data.transactions ?? []);
+        setPresets(data.presets ?? []);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load finance data"))
+      .finally(() => setLoading(false));
+  }, []);
 
   const [accName, setAccName] = useState("");
   const [accType, setAccType] = useState<AccountItem["type"]>("bank");
@@ -199,114 +223,272 @@ export default function FinancePage() {
     setLastLogged(null);
   }
 
-  function saveBalance() {
+  async function saveBalance() {
     if (!editing) return;
     const value = Number(editing.value);
-    if (!Number.isNaN(value)) {
-      if (editing.section === "accounts") {
-        setAccounts((prev) => prev.map((a) => (a.id === editing.id ? { ...a, balance: value } : a)));
-      } else if (editing.section === "cash") {
-        setCashItems((prev) => prev.map((c) => (c.id === editing.id ? { ...c, balance: value } : c)));
-      } else {
-        setCards((prev) => prev.map((c) => (c.id === editing.id ? { ...c, balance: value } : c)));
-      }
+    if (Number.isNaN(value)) {
+      setEditing(null);
+      return;
+    }
+    const kind = editing.section === "accounts" ? "account" : editing.section === "cash" ? "cash" : "card";
+    const res = await fetch("/api/finance", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ kind, id: editing.id, balance: value }),
+    });
+    if (!res.ok) {
+      setError("Could not update balance.");
+      return;
+    }
+    if (editing.section === "accounts") {
+      setAccounts((prev) => prev.map((a) => (a.id === editing.id ? { ...a, balance: value } : a)));
+    } else if (editing.section === "cash") {
+      setCashItems((prev) => prev.map((c) => (c.id === editing.id ? { ...c, balance: value } : c)));
+    } else {
+      setCards((prev) => prev.map((c) => (c.id === editing.id ? { ...c, balance: value } : c)));
     }
     setEditing(null);
   }
 
-  function handleAddAccount(e: FormEvent) {
+  async function deleteItem(kind: "account" | "cash" | "card" | "recurring" | "transaction" | "preset", id: string) {
+    setError(null);
+    const res = await fetch(`/api/finance?kind=${kind}&id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    if (!res.ok) {
+      setError("Could not delete item.");
+      return;
+    }
+    if (kind === "account") setAccounts((prev) => prev.filter((a) => a.id !== id));
+    else if (kind === "cash") setCashItems((prev) => prev.filter((c) => c.id !== id));
+    else if (kind === "card") setCards((prev) => prev.filter((c) => c.id !== id));
+    else if (kind === "recurring") setRecurring((prev) => prev.filter((r) => r.id !== id));
+    else if (kind === "transaction") setTransactions((prev) => prev.filter((t) => t.id !== id));
+    else setPresets((prev) => prev.filter((p) => p.id !== id));
+  }
+
+  async function toggleRecurring(item: RecurringItem) {
+    setError(null);
+    const next = !item.active;
+    const res = await fetch("/api/finance", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ kind: "recurring", id: item.id, active: next }),
+    });
+    if (!res.ok) {
+      setError("Could not update recurring item.");
+      return;
+    }
+    setRecurring((prev) => prev.map((r) => (r.id === item.id ? { ...r, active: next } : r)));
+  }
+
+  async function handleAddAccount(e: FormEvent) {
     e.preventDefault();
     const balance = Number(accBalance);
     if (!accName.trim() || Number.isNaN(balance)) return;
-    setAccounts((prev) => [...prev, { id: Date.now(), name: accName.trim(), type: accType, balance }]);
+    setError(null);
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ kind: "account", name: accName.trim(), type: accType, balance }),
+    });
+    if (!res.ok) {
+      setError("Could not save account.");
+      return;
+    }
+    const created: AccountItem = await res.json();
+    setAccounts((prev) => [...prev, created]);
     setAccName("");
     setAccBalance("");
     setOpenForm("none");
   }
 
-  function handleAddCash(e: FormEvent) {
+  async function handleAddCash(e: FormEvent) {
     e.preventDefault();
     const balance = Number(cashBalance);
     if (!cashName.trim() || Number.isNaN(balance)) return;
-    setCashItems((prev) => [...prev, { id: Date.now(), name: cashName.trim(), balance }]);
+    setError(null);
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ kind: "cash", name: cashName.trim(), balance }),
+    });
+    if (!res.ok) {
+      setError("Could not save cash wallet.");
+      return;
+    }
+    const created: CashItem = await res.json();
+    setCashItems((prev) => [...prev, created]);
     setCashName("");
     setCashBalance("");
     setOpenForm("none");
   }
 
-  function handleAddCard(e: FormEvent) {
+  async function handleAddCard(e: FormEvent) {
     e.preventDefault();
     const balance = Number(cardBalance);
     if (!cardName.trim() || Number.isNaN(balance)) return;
-    setCards((prev) => [
-      ...prev,
-      { id: Date.now(), name: cardName.trim(), balance, last4: cardLast4.trim() ? cardLast4.trim().slice(-4) : undefined },
-    ]);
+    setError(null);
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ kind: "card", name: cardName.trim(), balance, last4: cardLast4.trim() || undefined }),
+    });
+    if (!res.ok) {
+      setError("Could not save card.");
+      return;
+    }
+    const created: CardItem = await res.json();
+    setCards((prev) => [...prev, created]);
     setCardName("");
     setCardBalance("");
     setCardLast4("");
     setOpenForm("none");
   }
 
-  function handleAddRecurring(e: FormEvent) {
+  async function handleAddRecurring(e: FormEvent) {
     e.preventDefault();
     const amount = Number(recAmount);
     const dueDay = Math.min(31, Math.max(1, Number(recDueDay) || 1));
     if (!recName.trim() || !(amount > 0)) return;
-    setRecurring((prev) => [...prev, { id: Date.now(), name: recName.trim(), category: recCategory, amount, dueDay, active: true }]);
+    setError(null);
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ kind: "recurring", name: recName.trim(), category: recCategory, amount, dueDay }),
+    });
+    if (!res.ok) {
+      setError("Could not save recurring payment.");
+      return;
+    }
+    const created: RecurringItem = await res.json();
+    setRecurring((prev) => [...prev, created]);
     setRecName("");
     setRecAmount("");
     setRecDueDay("1");
     setOpenForm("none");
   }
 
-  function handleAddTransaction(e: FormEvent) {
+  async function handleAddTransaction(e: FormEvent) {
     e.preventDefault();
     const amount = Number(txAmount);
     if (!(amount > 0)) return;
-    setTransactions((prev) => [
-      { id: Date.now(), type: txType, category: txCategory, amount, source: activeTxSource, description: txDescription.trim() },
-      ...prev,
-    ]);
+    setError(null);
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        kind: "transaction",
+        type: txType,
+        category: txCategory,
+        amount,
+        source: activeTxSource,
+        description: txDescription.trim(),
+      }),
+    });
+    if (!res.ok) {
+      setError("Could not save transaction.");
+      return;
+    }
+    const created: TransactionItem = await res.json();
+    setTransactions((prev) => [created, ...prev]);
     setTxCategory("Food & Tea");
     setTxAmount("");
     setTxDescription("");
     setOpenForm("none");
   }
 
-  function logPreset(preset: TransactionPreset) {
+  async function logPreset(preset: TransactionPreset) {
+    setError(null);
     const source = allSources.includes(preset.source) ? preset.source : activeTxSource;
-    setTransactions((prev) => [
-      {
-        id: Date.now(),
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        kind: "transaction",
         type: preset.type,
         category: preset.category,
         amount: preset.amount,
         source,
         description: preset.label,
-      },
-      ...prev,
-    ]);
+      }),
+    });
+    if (!res.ok) {
+      setError("Could not log preset.");
+      return;
+    }
+    const created: TransactionItem = await res.json();
+    setTransactions((prev) => [created, ...prev]);
     setLastLogged(`Logged ${preset.label} (${fmt(preset.amount)})`);
   }
 
-  function handleAddPreset(e: FormEvent) {
+  async function handleAddPreset(e: FormEvent) {
     e.preventDefault();
     const amount = Number(presetAmount);
     if (!presetLabel.trim() || !(amount > 0)) return;
+    setError(null);
     const source = allSources.includes(presetSource) ? presetSource : activeTxSource;
-    setPresets((prev) => [
-      ...prev,
-      { id: Date.now(), label: presetLabel.trim(), type: presetType, category: presetCategory, amount, source },
-    ]);
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        kind: "preset",
+        label: presetLabel.trim(),
+        type: presetType,
+        category: presetCategory,
+        amount,
+        source,
+      }),
+    });
+    if (!res.ok) {
+      setError("Could not save preset.");
+      return;
+    }
+    const created: TransactionPreset = await res.json();
+    setPresets((prev) => [...prev, created]);
     setPresetLabel("");
     setPresetCategory("Food & Tea");
     setPresetAmount("");
     setShowPresetForm(false);
   }
 
+  if (loading) {
+    return <p className="text-sm text-muted-foreground">Loading finance...</p>;
+  }
+
+  if (unauthorized) {
+    return (
+      <Card className="max-w-md">
+        <CardContent className="space-y-3 p-6">
+          <h1 className="text-lg font-semibold">Sign in to track Finance</h1>
+          <p className="text-sm text-muted-foreground">
+            Your accounts, recurring bills, presets, and transactions are saved securely to your account in Neon.
+          </p>
+          <Link href="/login">
+            <Button size="sm">Sign In</Button>
+          </Link>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-6">
+      {error && (
+        <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+          {error}
+        </p>
+      )}
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -452,7 +634,7 @@ export default function FinancePage() {
                           <>
                             <span className="text-sm font-semibold">{fmt(acc.balance)}</span>
                             <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "accounts", id: acc.id, value: String(acc.balance) })}>Edit</Button>
-                            <Button variant="outline" size="sm" onClick={() => setAccounts((prev) => prev.filter((a) => a.id !== acc.id))}>Delete</Button>
+                            <Button variant="outline" size="sm" onClick={() => deleteItem("account", acc.id)}>Delete</Button>
                           </>
                         )}
                       </div>
@@ -506,7 +688,7 @@ export default function FinancePage() {
                           <>
                             <span className="text-sm font-semibold">{fmt(item.balance)}</span>
                             <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "cash", id: item.id, value: String(item.balance) })}>Edit</Button>
-                            <Button variant="outline" size="sm" onClick={() => setCashItems((prev) => prev.filter((c) => c.id !== item.id))}>Delete</Button>
+                            <Button variant="outline" size="sm" onClick={() => deleteItem("cash", item.id)}>Delete</Button>
                           </>
                         )}
                       </div>
@@ -566,7 +748,7 @@ export default function FinancePage() {
                           <>
                             <span className="text-sm font-semibold text-amber-700">{fmt(card.balance)}</span>
                             <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "cards", id: card.id, value: String(card.balance) })}>Edit</Button>
-                            <Button variant="outline" size="sm" onClick={() => setCards((prev) => prev.filter((c) => c.id !== card.id))}>Delete</Button>
+                            <Button variant="outline" size="sm" onClick={() => deleteItem("card", card.id)}>Delete</Button>
                           </>
                         )}
                       </div>
@@ -630,11 +812,11 @@ export default function FinancePage() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => setRecurring((prev) => prev.map((r) => (r.id === item.id ? { ...r, active: !r.active } : r)))}
+                        onClick={() => toggleRecurring(item)}
                       >
                         {item.active ? "Pause" : "Resume"}
                       </Button>
-                      <Button variant="outline" size="sm" onClick={() => setRecurring((prev) => prev.filter((r) => r.id !== item.id))}>Delete</Button>
+                      <Button variant="outline" size="sm" onClick={() => deleteItem("recurring", item.id)}>Delete</Button>
                     </div>
                   </div>
                 </Card>
@@ -671,7 +853,7 @@ export default function FinancePage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPresets((prev) => prev.filter((p) => p.id !== preset.id))}
+                    onClick={() => deleteItem("preset", preset.id)}
                     aria-label={`Remove ${preset.label} preset`}
                     className="cursor-pointer border-l border-input px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
                   >
@@ -767,7 +949,7 @@ export default function FinancePage() {
                       <span className={cn("text-sm font-semibold", tx.type === "income" ? "text-emerald-600" : "text-red-600")}>
                         {hideSensitive ? "••••••" : `${tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
                       </span>
-                      <Button variant="outline" size="sm" onClick={() => setTransactions((prev) => prev.filter((item) => item.id !== tx.id))}>Delete</Button>
+                      <Button variant="outline" size="sm" onClick={() => deleteItem("transaction", tx.id)}>Delete</Button>
                     </div>
                   </div>
                 </Card>
