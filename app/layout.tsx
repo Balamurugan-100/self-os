@@ -5,7 +5,7 @@ import { AppShell } from "./components/app-shell";
 
 export const metadata: Metadata = {
   title: "Things Portal",
-  description: "Personal portal to track reading, learning, finance, health, time, tasks, and goals",
+  description: "Personal portal for tasks, focus timers, goals, habits, learning, and finance",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

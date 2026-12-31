@@ -9,13 +9,11 @@ import { Button } from "./ui/button";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard" },
-  { href: "/tasks", label: "Tasks" },
-  { href: "/time", label: "Time" },
+  { href: "/tasks", label: "Tasks & Focus" },
   { href: "/goals", label: "Goals" },
-  { href: "/reading", label: "Reading" },
   { href: "/learning", label: "Learning" },
   { href: "/finance", label: "Finance" },
-  { href: "/health", label: "Health" },
+  { href: "/habits", label: "Habits" },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
