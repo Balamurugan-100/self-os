@@ -6,6 +6,7 @@ import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { useConfirm } from "../components/confirm-dialog";
+import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
 type GoalHorizon = "short" | "long" | "not_now";
@@ -49,9 +50,10 @@ const CATEGORY_DOT: Record<string, string> = {
 
 export default function GoalsPage() {
   const confirm = useConfirm();
-  const [goals, setGoals] = useState<GoalItem[]>([]);
+  const cachedGoals = readCache<GoalItem[]>("goals");
+  const [goals, setGoals] = useState<GoalItem[]>(cachedGoals ?? []);
   const [activeTab, setActiveTab] = useState<GoalTab>("short");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedGoals);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -70,11 +72,20 @@ export default function GoalsPage() {
           return;
         }
         if (!res.ok) throw new Error("Failed to load goals");
-        setGoals(await res.json());
+        const next: GoalItem[] = await res.json();
+        writeCache("goals", next);
+        setGoals(next);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load goals"))
+      .catch((err) => {
+        if (!cachedGoals) setError(err instanceof Error ? err.message : "Failed to load goals");
+      })
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!loading) writeCache("goals", goals);
+  }, [goals, loading]);
 
   useEffect(() => {
     function onNew() {

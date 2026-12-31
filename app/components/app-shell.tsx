@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
+import { clearCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { ConfirmProvider } from "./confirm-dialog";
@@ -87,6 +88,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   async function handleSignOut() {
+    clearCache();
     await authClient.signOut();
     router.push("/login");
     router.refresh();

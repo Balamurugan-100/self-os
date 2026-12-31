@@ -6,6 +6,7 @@ import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { useConfirm } from "../components/confirm-dialog";
+import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
 type BlockStatus = "to_learn" | "learning" | "learned";
@@ -41,15 +42,16 @@ const STATUS_COLORS: Record<BlockStatus, string> = {
 
 export default function LearningPage() {
   const confirm = useConfirm();
-  const [topics, setTopics] = useState<LearningTopic[]>([]);
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const cachedTopics = readCache<LearningTopic[]>("learning");
+  const [topics, setTopics] = useState<LearningTopic[]>(cachedTopics ?? []);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(cachedTopics?.[0]?.id ?? null);
   const [statusFilter, setStatusFilter] = useState<BlockStatus | "all">("all");
   const [expandedBlockId, setExpandedBlockId] = useState<string | null>(null);
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
   const [draftUrls, setDraftUrls] = useState<Record<string, string>>({});
   const [savedBlockId, setSavedBlockId] = useState<string | null>(null);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedTopics);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,12 +73,20 @@ export default function LearningPage() {
         }
         if (!res.ok) throw new Error("Failed to load learning topics");
         const data: LearningTopic[] = await res.json();
+        writeCache("learning", data);
         setTopics(data);
-        if (data.length > 0) setSelectedTopicId(data[0].id);
+        if (data.length > 0) setSelectedTopicId((cur) => cur ?? data[0].id);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load learning topics"))
+      .catch((err) => {
+        if (!cachedTopics) setError(err instanceof Error ? err.message : "Failed to load learning topics");
+      })
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!loading) writeCache("learning", topics);
+  }, [topics, loading]);
 
   const activeTopic = topics.find((t) => t.id === selectedTopicId) ?? topics[0] ?? null;
   const visibleBlocks = activeTopic

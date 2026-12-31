@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { useConfirm } from "../components/confirm-dialog";
+import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
 type FinanceTab = "overview" | "accounts" | "recurring" | "transactions";
@@ -130,21 +131,31 @@ function EyeIcon({ hidden }: { hidden: boolean }) {
   );
 }
 
+interface FinanceCache {
+  accounts: AccountItem[];
+  cash: CashItem[];
+  cards: CardItem[];
+  recurring: RecurringItem[];
+  transactions: TransactionItem[];
+  presets: TransactionPreset[];
+}
+
 export default function FinancePage() {
   const confirm = useConfirm();
+  const cached = readCache<FinanceCache>("finance");
   const [activeTab, setActiveTab] = useState<FinanceTab>("overview");
   const [hideSensitive, setHideSensitive] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openForm, setOpenForm] = useState<"none" | "account" | "cash" | "card" | "recurring" | "transaction">("none");
 
-  const [accounts, setAccounts] = useState<AccountItem[]>([]);
-  const [cashItems, setCashItems] = useState<CashItem[]>([]);
-  const [cards, setCards] = useState<CardItem[]>([]);
-  const [recurring, setRecurring] = useState<RecurringItem[]>([]);
-  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
-  const [presets, setPresets] = useState<TransactionPreset[]>([]);
+  const [accounts, setAccounts] = useState<AccountItem[]>(cached?.accounts ?? []);
+  const [cashItems, setCashItems] = useState<CashItem[]>(cached?.cash ?? []);
+  const [cards, setCards] = useState<CardItem[]>(cached?.cards ?? []);
+  const [recurring, setRecurring] = useState<RecurringItem[]>(cached?.recurring ?? []);
+  const [transactions, setTransactions] = useState<TransactionItem[]>(cached?.transactions ?? []);
+  const [presets, setPresets] = useState<TransactionPreset[]>(cached?.presets ?? []);
 
   const [editing, setEditing] = useState<{ section: "accounts" | "cash" | "cards"; id: string; value: string } | null>(null);
 
@@ -157,16 +168,41 @@ export default function FinancePage() {
         }
         if (!res.ok) throw new Error("Failed to load finance data");
         const data = await res.json();
-        setAccounts(data.accounts ?? []);
-        setCashItems(data.cash ?? []);
-        setCards(data.cards ?? []);
-        setRecurring(data.recurring ?? []);
-        setTransactions(data.transactions ?? []);
-        setPresets(data.presets ?? []);
+        const next: FinanceCache = {
+          accounts: data.accounts ?? [],
+          cash: data.cash ?? [],
+          cards: data.cards ?? [],
+          recurring: data.recurring ?? [],
+          transactions: data.transactions ?? [],
+          presets: data.presets ?? [],
+        };
+        writeCache("finance", next);
+        setAccounts(next.accounts);
+        setCashItems(next.cash);
+        setCards(next.cards);
+        setRecurring(next.recurring);
+        setTransactions(next.transactions);
+        setPresets(next.presets);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load finance data"))
+      .catch((err) => {
+        if (!cached) setError(err instanceof Error ? err.message : "Failed to load finance data");
+      })
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      writeCache<FinanceCache>("finance", {
+        accounts,
+        cash: cashItems,
+        cards,
+        recurring,
+        transactions,
+        presets,
+      });
+    }
+  }, [accounts, cashItems, cards, recurring, transactions, presets, loading]);
 
   const [accName, setAccName] = useState("");
   const [accType, setAccType] = useState<AccountItem["type"]>("bank");

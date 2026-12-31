@@ -6,6 +6,7 @@ import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { useConfirm } from "../components/confirm-dialog";
+import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
 type HabitCategory = "Health" | "Fitness" | "Mindfulness" | "Productivity" | "Learning" | "Personal" | "Other";
@@ -195,10 +196,11 @@ function getMonthGrid(year: number, month: number): (string | null)[] {
 
 export default function HabitsPage() {
   const confirm = useConfirm();
+  const cachedHabits = readCache<HabitItem[]>("habits");
   const [todayKey, setTodayKey] = useState("");
   const [view, setView] = useState<HabitsView>("list");
-  const [habits, setHabits] = useState<HabitItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [habits, setHabits] = useState<HabitItem[]>(cachedHabits ?? []);
+  const [loading, setLoading] = useState(!cachedHabits);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -230,11 +232,20 @@ export default function HabitsPage() {
           return;
         }
         if (!res.ok) throw new Error("Failed to load habits");
-        setHabits(await res.json());
+        const next: HabitItem[] = await res.json();
+        writeCache("habits", next);
+        setHabits(next);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load habits"))
+      .catch((err) => {
+        if (!cachedHabits) setError(err instanceof Error ? err.message : "Failed to load habits");
+      })
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!loading) writeCache("habits", habits);
+  }, [habits, loading]);
 
   const last7Days = todayKey ? getLast7Days(todayKey) : [];
   const doneTodayCount = todayKey

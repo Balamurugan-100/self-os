@@ -6,6 +6,7 @@ import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { useConfirm } from "../components/confirm-dialog";
+import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
 type TaskPriority = "low" | "medium" | "high" | "urgent";
@@ -71,11 +72,13 @@ function getNowMs(): number {
 
 export default function TasksPage() {
   const confirm = useConfirm();
+  const cachedTasks = readCache<TaskItem[]>("tasks");
+  const cachedEntries = readCache<TimeEntry[]>("time");
   const [todayKey, setTodayKey] = useState("");
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [entries, setEntries] = useState<TimeEntry[]>([]);
+  const [tasks, setTasks] = useState<TaskItem[]>(cachedTasks ?? []);
+  const [entries, setEntries] = useState<TimeEntry[]>(cachedEntries ?? []);
   const [tab, setTab] = useState<ViewTab>("today");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedTasks && !cachedEntries);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -128,12 +131,27 @@ export default function TasksPage() {
           return;
         }
         if (!tasksRes.ok || !timeRes.ok) throw new Error("Failed to load tasks & focus data");
-        setTasks(await tasksRes.json());
-        setEntries(await timeRes.json());
+        const nextTasks: TaskItem[] = await tasksRes.json();
+        const nextEntries: TimeEntry[] = await timeRes.json();
+        writeCache("tasks", nextTasks);
+        writeCache("time", nextEntries);
+        setTasks(nextTasks);
+        setEntries(nextEntries);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load data"))
+      .catch((err) => {
+        if (!cachedTasks) setError(err instanceof Error ? err.message : "Failed to load data");
+      })
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!loading) writeCache("tasks", tasks);
+  }, [tasks, loading]);
+
+  useEffect(() => {
+    if (!loading) writeCache("time", entries);
+  }, [entries, loading]);
 
   const targetMs = Math.max(1, Number(customMinutes) || 25) * 60000;
   const totalElapsedMs = elapsedMs + tickMs;

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
+import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
 interface DashboardData {
@@ -74,8 +75,9 @@ function EyeIcon({ hidden }: { hidden: boolean }) {
 }
 
 export default function Dashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cached = readCache<DashboardData>("dashboard");
+  const [data, setData] = useState<DashboardData | null>(cached ?? null);
+  const [loading, setLoading] = useState(!cached);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hideFinance, setHideFinance] = useState(true);
@@ -89,10 +91,15 @@ export default function Dashboard() {
           return;
         }
         if (!res.ok) throw new Error("Failed to load dashboard insights");
-        setData(await res.json());
+        const next: DashboardData = await res.json();
+        writeCache("dashboard", next);
+        setData(next);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load insights"))
+      .catch((err) => {
+        if (!cached) setError(err instanceof Error ? err.message : "Failed to load insights");
+      })
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fmt = (value: number) =>
