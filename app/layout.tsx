@@ -4,8 +4,8 @@ import { type Metadata } from "next";
 import { AppShell } from "./components/app-shell";
 
 export const metadata: Metadata = {
-  title: "Things Portal",
-  description: "Personal portal for tasks, focus timers, goals, habits, learning, and finance",
+  title: "SelfOS",
+  description: "Personal OS for tasks, focus timers, goals, habits, learning, and finance",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

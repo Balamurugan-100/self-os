@@ -51,7 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="flex flex-col border-b border-border bg-card lg:w-60 lg:shrink-0 lg:border-b-0 lg:border-r">
         <div className="flex h-14 items-center justify-between px-4 lg:h-16 lg:px-5">
           <Link href="/dashboard" className="text-lg font-bold tracking-tight text-foreground">
-            Things Portal
+            SelfOS
           </Link>
           <div className="lg:hidden">
             {session?.user ? (

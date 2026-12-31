@@ -108,7 +108,7 @@ export default function Dashboard() {
     return (
       <Card className="max-w-md">
         <CardContent className="space-y-3 p-6">
-          <h1 className="text-xl font-bold tracking-tight">Welcome to Things Portal</h1>
+          <h1 className="text-xl font-bold tracking-tight">Welcome to SelfOS</h1>
           <p className="text-sm text-muted-foreground">
             Sign in to view your daily insights across tasks, focus time, habits, goals, learning, and finance.
           </p>

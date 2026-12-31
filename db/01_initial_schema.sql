@@ -1,4 +1,4 @@
--- Initial database schema for the Things Portal
+-- Initial database schema for SelfOS
 -- Categories: Reading, Learning, Finance, Habits, Time, Tasks, Goals
 -- Auth: Better Auth (manages user, session, account, verification tables in Neon)
 

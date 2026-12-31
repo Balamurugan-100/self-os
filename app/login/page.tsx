@@ -75,7 +75,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <h1 className="text-2xl font-bold tracking-tight">Things Portal</h1>
+          <h1 className="text-2xl font-bold tracking-tight">SelfOS</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {mode === "signin" ? "Sign in to your account" : "Create your personal account"}
           </p>
