@@ -26,12 +26,7 @@ export default function TimePage() {
   const [entries, setEntries] = useState<TimeEntry[]>([]);
 
   useEffect(() => {
-    const now = toLocalDateTimeInput(new Date());
-    setStartTime(now);
-    setEntries([
-      { id: 1, title: "Deep work sprint", category: "work", start: now, durationMinutes: 90 },
-      { id: 2, title: "TypeScript reading", category: "study", start: now, durationMinutes: 45 },
-    ]);
+    setStartTime(toLocalDateTimeInput(new Date()));
   }, []);
 
   function handleAdd(e: FormEvent) {

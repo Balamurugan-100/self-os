@@ -24,11 +24,7 @@ export default function ReadingPage() {
   const [author, setAuthor] = useState("");
   const [status, setStatus] = useState<BookItem["status"]>("to-read");
   const [progress, setProgress] = useState("0");
-  const [books, setBooks] = useState<BookItem[]>([
-    { id: 1, title: "The Great Gatsby", author: "F. Scott Fitzgerald", status: "completed", progress: 100 },
-    { id: 2, title: "Atomic Habits", author: "James Clear", status: "completed", progress: 100 },
-    { id: 3, title: "The Psychology of Money", author: "Morgan Housel", status: "reading", progress: 45 },
-  ]);
+  const [books, setBooks] = useState<BookItem[]>([]);
 
   function handleAdd(e: FormEvent) {
     e.preventDefault();

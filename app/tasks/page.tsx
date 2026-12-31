@@ -24,11 +24,7 @@ export default function TasksPage() {
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<TaskItem["priority"]>("medium");
   const [dueDate, setDueDate] = useState("");
-  const [tasks, setTasks] = useState<TaskItem[]>([
-    { id: 1, title: "Finish project proposal", priority: "high", due: "2026-12-31", completed: false },
-    { id: 2, title: "Buy groceries", priority: "low", due: "2027-01-02", completed: true },
-    { id: 3, title: "Call dentist", priority: "medium", due: "2027-01-04", completed: false },
-  ]);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
 
   function handleAdd(e: FormEvent) {
     e.preventDefault();

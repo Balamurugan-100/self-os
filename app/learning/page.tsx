@@ -22,11 +22,7 @@ export default function LearningPage() {
   const [title, setTitle] = useState("");
   const [provider, setProvider] = useState("");
   const [status, setStatus] = useState<CourseItem["status"]>("not-started");
-  const [courses, setCourses] = useState<CourseItem[]>([
-    { id: 1, title: "React.js Masterclass", provider: "Udemy", status: "completed" },
-    { id: 2, title: "TypeScript Fundamentals", provider: "Frontend Masters", status: "in-progress" },
-    { id: 3, title: "Data Structures", provider: "Coursera", status: "not-started" },
-  ]);
+  const [courses, setCourses] = useState<CourseItem[]>([]);
 
   function handleAdd(e: FormEvent) {
     e.preventDefault();

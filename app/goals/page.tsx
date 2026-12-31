@@ -19,11 +19,7 @@ export default function GoalsPage() {
   const [category, setCategory] = useState("career");
   const [targetValue, setTargetValue] = useState("");
   const [unit, setUnit] = useState("");
-  const [goals, setGoals] = useState<GoalItem[]>([
-    { id: 1, title: "Read 12 books", category: "reading", target: 12, current: 3, unit: "books" },
-    { id: 2, title: "Ship Things Portal", category: "career", target: 4, current: 2, unit: "milestones" },
-    { id: 3, title: "Run 100 km", category: "fitness", target: 100, current: 24, unit: "km" },
-  ]);
+  const [goals, setGoals] = useState<GoalItem[]>([]);
 
   function handleAdd(e: FormEvent) {
     e.preventDefault();

@@ -20,11 +20,7 @@ export default function HealthPage() {
   const [description, setDescription] = useState("");
   const [duration, setDuration] = useState("30");
   const [calories, setCalories] = useState("");
-  const [entries, setEntries] = useState<HealthItem[]>([
-    { id: 1, type: "workout", title: "Morning Run", description: "5 km pace", duration: 30, calories: 300 },
-    { id: 2, type: "workout", title: "Gym Session", description: "Upper body", duration: 45, calories: 400 },
-    { id: 3, type: "metric", title: "Sleep", description: "7.5 hrs", duration: 0, calories: 0 },
-  ]);
+  const [entries, setEntries] = useState<HealthItem[]>([]);
 
   function handleAdd(e: FormEvent) {
     e.preventDefault();
