@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { useConfirm } from "../components/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 type FinanceTab = "overview" | "accounts" | "recurring" | "transactions";
@@ -130,6 +131,7 @@ function EyeIcon({ hidden }: { hidden: boolean }) {
 }
 
 export default function FinancePage() {
+  const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<FinanceTab>("overview");
   const [hideSensitive, setHideSensitive] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -256,6 +258,8 @@ export default function FinancePage() {
   }
 
   async function deleteItem(kind: "account" | "cash" | "card" | "recurring" | "transaction" | "preset", id: string) {
+    const ok = await confirm(`Delete this ${kind}?`, "This action cannot be undone.");
+    if (!ok) return;
     setError(null);
     if (id.startsWith("temp-")) {
       if (kind === "transaction") setTransactions((prev) => prev.filter((t) => t.id !== id));

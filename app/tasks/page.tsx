@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { useConfirm } from "../components/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 type TaskPriority = "low" | "medium" | "high" | "urgent";
@@ -69,6 +70,7 @@ function getNowMs(): number {
 }
 
 export default function TasksPage() {
+  const confirm = useConfirm();
   const [todayKey, setTodayKey] = useState("");
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [entries, setEntries] = useState<TimeEntry[]>([]);
@@ -346,6 +348,10 @@ export default function TasksPage() {
   }
 
   async function deleteTask(id: string) {
+    const target = tasks.find((t) => t.id === id);
+    if (!(await confirm("Delete this task?", target ? `"${target.title}" will be permanently removed.` : undefined))) {
+      return;
+    }
     setError(null);
     const snapshot = tasks;
     setTasks((prev) => prev.filter((t) => t.id !== id));
@@ -371,6 +377,10 @@ export default function TasksPage() {
   }
 
   async function deleteEntry(id: string) {
+    const target = entries.find((e) => e.id === id);
+    if (!(await confirm("Delete this session?", target ? `"${target.title}" will be permanently removed.` : undefined))) {
+      return;
+    }
     setError(null);
     const res = await fetch(`/api/time/${id}`, { method: "DELETE", credentials: "include" });
     if (!res.ok) {

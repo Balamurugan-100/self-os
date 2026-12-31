@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { useConfirm } from "../components/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 type GoalHorizon = "short" | "long" | "not_now";
@@ -47,6 +48,7 @@ const CATEGORY_DOT: Record<string, string> = {
 };
 
 export default function GoalsPage() {
+  const confirm = useConfirm();
   const [goals, setGoals] = useState<GoalItem[]>([]);
   const [activeTab, setActiveTab] = useState<GoalTab>("short");
   const [loading, setLoading] = useState(true);
@@ -166,6 +168,10 @@ export default function GoalsPage() {
   }
 
   async function deleteGoal(id: string) {
+    const target = goals.find((g) => g.id === id);
+    if (!(await confirm("Delete this goal?", target ? `"${target.title}" will be permanently removed.` : undefined))) {
+      return;
+    }
     setError(null);
     const prevSnapshot = goals;
     setGoals((prev) => prev.filter((g) => g.id !== id));

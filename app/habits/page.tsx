@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { useConfirm } from "../components/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 type HabitCategory = "Health" | "Fitness" | "Mindfulness" | "Productivity" | "Learning" | "Personal" | "Other";
@@ -193,6 +194,7 @@ function getMonthGrid(year: number, month: number): (string | null)[] {
 }
 
 export default function HabitsPage() {
+  const confirm = useConfirm();
   const [todayKey, setTodayKey] = useState("");
   const [view, setView] = useState<HabitsView>("list");
   const [habits, setHabits] = useState<HabitItem[]>([]);
@@ -345,6 +347,10 @@ export default function HabitsPage() {
   }
 
   async function deleteHabit(id: string) {
+    const target = habits.find((h) => h.id === id);
+    if (!(await confirm("Delete this habit?", target ? `"${target.name}" and its history will be permanently removed.` : undefined))) {
+      return;
+    }
     setError(null);
     const snapshot = habits;
     setHabits((prev) => prev.filter((h) => h.id !== id));

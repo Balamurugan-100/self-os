@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { useConfirm } from "../components/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 type BlockStatus = "to_learn" | "learning" | "learned";
@@ -39,6 +40,7 @@ const STATUS_COLORS: Record<BlockStatus, string> = {
 };
 
 export default function LearningPage() {
+  const confirm = useConfirm();
   const [topics, setTopics] = useState<LearningTopic[]>([]);
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<BlockStatus | "all">("all");
@@ -134,6 +136,10 @@ export default function LearningPage() {
   }
 
   async function handleDeleteTopic(id: string) {
+    const target = topics.find((t) => t.id === id);
+    if (!(await confirm("Delete this topic?", target ? `"${target.title}" and all its blocks/notes will be removed.` : undefined))) {
+      return;
+    }
     setError(null);
     const res = await fetch(`/api/learning?kind=topic&id=${encodeURIComponent(id)}`, {
       method: "DELETE",
@@ -239,6 +245,9 @@ export default function LearningPage() {
   }
 
   async function handleDeleteBlock(block: LearningBlock) {
+    if (!(await confirm("Delete this block?", `"${block.title}" and its notes will be permanently removed.`))) {
+      return;
+    }
     setError(null);
     const res = await fetch(`/api/learning?kind=block&id=${encodeURIComponent(block.id)}`, {
       method: "DELETE",

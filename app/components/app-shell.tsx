@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
+import { ConfirmProvider } from "./confirm-dialog";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Today", key: "1" },
@@ -82,7 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [pathname, router]);
 
   if (pathname === "/login") {
-    return <>{children}</>;
+    return <ConfirmProvider>{children}</ConfirmProvider>;
   }
 
   async function handleSignOut() {
@@ -92,7 +93,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground lg:flex">
+    <ConfirmProvider>
+      <div className="min-h-screen bg-background text-foreground lg:flex">
       <aside className="flex flex-col border-b border-border bg-background lg:w-56 lg:shrink-0 lg:border-b-0 lg:border-r">
         <div className="flex h-14 items-center justify-between px-4 lg:h-16 lg:px-5">
           <Link href="/dashboard" className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-foreground">
@@ -211,5 +213,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
     </div>
+    </ConfirmProvider>
   );
 }
