@@ -266,6 +266,19 @@ export default function FinancePage() {
     setLastLogged(null);
   }
 
+  async function refreshBalances() {
+    try {
+      const res = await fetch("/api/finance", { credentials: "include", cache: "no-store" });
+      if (!res.ok) throw new Error("Could not refresh balances.");
+      const data: FinanceCache = await res.json();
+      setAccounts(data.accounts);
+      setCashItems(data.cash);
+      setCards(data.cards);
+    } catch {
+      setError("Transaction saved, but balances could not be refreshed. Reload the page.");
+    }
+  }
+
   async function saveBalance() {
     if (!editing) return;
     const value = Number(editing.value);
@@ -314,7 +327,10 @@ export default function FinancePage() {
     else if (kind === "cash") setCashItems((prev) => prev.filter((c) => c.id !== id));
     else if (kind === "card") setCards((prev) => prev.filter((c) => c.id !== id));
     else if (kind === "recurring") setRecurring((prev) => prev.filter((r) => r.id !== id));
-    else if (kind === "transaction") setTransactions((prev) => prev.filter((t) => t.id !== id));
+    else if (kind === "transaction") {
+      setTransactions((prev) => prev.filter((t) => t.id !== id));
+      await refreshBalances();
+    }
     else setPresets((prev) => prev.filter((p) => p.id !== id));
   }
 
@@ -479,6 +495,7 @@ export default function FinancePage() {
       if (!res.ok) throw new Error("Could not save transaction.");
       const created: TransactionItem = await res.json();
       setTransactions((prev) => prev.map((t) => (t.id === tempId ? created : t)));
+      await refreshBalances();
     } catch {
       setTransactions((prev) => prev.filter((t) => t.id !== tempId));
       setError("Could not save transaction.");
@@ -518,6 +535,7 @@ export default function FinancePage() {
       if (!res.ok) throw new Error("Could not log preset.");
       const created: TransactionItem = await res.json();
       setTransactions((prev) => prev.map((t) => (t.id === tempId ? created : t)));
+      await refreshBalances();
     } catch {
       setTransactions((prev) => prev.filter((t) => t.id !== tempId));
       setLastLogged(null);
