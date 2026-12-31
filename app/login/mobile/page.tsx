@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
@@ -85,7 +86,8 @@ export default function MobileLoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
       <Card className="w-full max-w-sm">
         <CardContent className="space-y-5 p-6 text-center">
-          <div>
+          <div className="flex flex-col items-center">
+            <Image src="/logo.png" alt="SelfOS" width={52} height={52} className="mb-3 rounded-2xl" priority />
             <h1 className="text-xl font-bold tracking-tight">SelfOS Mobile</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Sign in with Google to return to the Android app.

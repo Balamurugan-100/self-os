@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { authClient } from "@/lib/auth-client";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Input } from "../components/ui/input";
@@ -74,7 +75,8 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
       <div className="w-full max-w-sm space-y-6">
-        <div className="text-center">
+        <div className="flex flex-col items-center text-center">
+          <Image src="/logo.png" alt="SelfOS" width={52} height={52} className="mb-3 rounded-2xl" priority />
           <h1 className="text-2xl font-bold tracking-tight">SelfOS</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {mode === "signin" ? "Sign in to your account" : "Create your personal account"}

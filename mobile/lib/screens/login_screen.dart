@@ -101,14 +101,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: Obsidian.ink,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(Icons.blur_on_rounded, size: 18, color: Obsidian.bg),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.asset('assets/logo.png', width: 34, height: 34, fit: BoxFit.cover),
                       ),
                       const SizedBox(width: 10),
                       const Text(

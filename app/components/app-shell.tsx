@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -128,9 +129,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="flex flex-col border-b border-border bg-background lg:w-56 lg:shrink-0 lg:border-b-0 lg:border-r">
         <div className="flex h-14 items-center justify-between px-4 lg:h-16 lg:px-5">
           <Link href="/dashboard" className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-foreground">
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-foreground text-xs font-bold text-background">
-              S
-            </span>
+            <Image src="/logo.png" alt="SelfOS" width={26} height={26} className="rounded-lg" priority />
             SelfOS
           </Link>
           <div className="lg:hidden">
