@@ -1,97 +1,131 @@
 "use client";
 
+import { useState, useEffect, type FormEvent } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
-import { Input } from "../components/ui/input";
+import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
-import { useState, useEffect } from "react";
 
 interface TimeEntry {
   id: number;
   title: string;
   category: string;
-  start: Date;
+  start: string;
+  durationMinutes: number;
+}
+
+function toLocalDateTimeInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export default function TimePage() {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("work");
   const [startTime, setStartTime] = useState("");
-  const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
+  const [durationMinutes, setDurationMinutes] = useState("30");
+  const [entries, setEntries] = useState<TimeEntry[]>([]);
 
   useEffect(() => {
-    const now = new Date();
-    setStartTime(now.toISOString());
-    setTimeEntries([
-      { id: 1, title: "Work Project", category: "work", start: now },
-      { id: 2, title: "Study", category: "study", start: now },
-      { id: 3, title: "Break", category: "break", start: now },
+    const now = toLocalDateTimeInput(new Date());
+    setStartTime(now);
+    setEntries([
+      { id: 1, title: "Deep work sprint", category: "work", start: now, durationMinutes: 90 },
+      { id: 2, title: "TypeScript reading", category: "study", start: now, durationMinutes: 45 },
     ]);
   }, []);
 
-  return (
-    <main className="min-h-screen bg-gray-50 py-12">
-      <div className="max-w-7xl mx-auto px-4">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900">Time Tracker</h1>
-          <p className="text-gray-600">Track time and focus sessions</p>
-        </div>
+  function handleAdd(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    setEntries((prev) => [
+      {
+        id: Date.now(),
+        title: trimmed,
+        category,
+        start: startTime || toLocalDateTimeInput(new Date()),
+        durationMinutes: Math.max(0, Number(durationMinutes) || 0),
+      },
+      ...prev,
+    ]);
+    setTitle("");
+    setDurationMinutes("30");
+  }
 
-        {/* Add Time Entry Form */}
-        <div className="card mb-6">
-          <form className="grid grid-cols-1 gap-4 md:grid-cols-4 max-w-2xl">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
-              <Input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Work Project, Study session"
-              />
+  function deleteEntry(id: number) {
+    setEntries((prev) => prev.filter((item) => item.id !== id));
+  }
+
+  const totalMinutes = entries.reduce((sum, item) => sum + item.durationMinutes, 0);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Time Tracker</h1>
+        <p className="text-sm text-muted-foreground">
+          {entries.length} sessions · {totalMinutes} min logged
+        </p>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Log Session</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleAdd} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="sm:col-span-2 lg:col-span-1">
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Title</label>
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Focus session" required />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm"
-              >
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Category</label>
+              <Select value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="work">Work</option>
                 <option value="study">Study</option>
                 <option value="break">Break</option>
                 <option value="personal">Personal</option>
-              </select>
+              </Select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Start Time</label>
-              <Input
-                type="datetime-local"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm"
-              />
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Start</label>
+              <Input type="datetime-local" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
             </div>
-            <Button type="submit" className="mt-4 md:mt-0 col-span-4">
-              Start Tracking
-            </Button>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Minutes</label>
+              <Input type="number" min="0" value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} />
+            </div>
+            <div className="sm:col-span-2 lg:col-span-4">
+              <Button type="submit">Add Session</Button>
+            </div>
           </form>
-        </div>
+        </CardContent>
+      </Card>
 
-        {/* Time Entries List */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {timeEntries.map((entry) => (
-            <Card key={entry.id} className="border-gray-200">
-              <CardHeader className="p-3">
-                <CardTitle className="font-medium">{entry.title}</CardTitle>
+      {entries.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No sessions logged yet.</p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {entries.map((entry) => (
+            <Card key={entry.id}>
+              <CardHeader>
+                <CardTitle>{entry.title}</CardTitle>
               </CardHeader>
-              <CardContent>
-                <p className="text-sm text-gray-500">{entry.category}</p>
-                <p className="mt-1 text-xs text-gray-400">
-                  Started: {entry.start.toLocaleTimeString()}
+              <CardContent className="space-y-3">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="capitalize text-muted-foreground">{entry.category}</span>
+                  <span className="font-medium">{entry.durationMinutes} min</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Started: {new Date(entry.start).toLocaleString()}
                 </p>
+                <Button variant="outline" size="sm" onClick={() => deleteEntry(entry.id)}>
+                  Delete
+                </Button>
               </CardContent>
             </Card>
           ))}
         </div>
-      </div>
-    </main>
+      )}
+    </div>
   );
 }

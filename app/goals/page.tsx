@@ -1,109 +1,135 @@
 "use client";
 
+import { useState, type FormEvent } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
-import { Input } from "../components/ui/input";
+import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
-import { useState } from "react";
+
+interface GoalItem {
+  id: number;
+  title: string;
+  category: string;
+  target: number;
+  current: number;
+  unit: string;
+}
 
 export default function GoalsPage() {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("career");
   const [targetValue, setTargetValue] = useState("");
   const [unit, setUnit] = useState("");
+  const [goals, setGoals] = useState<GoalItem[]>([
+    { id: 1, title: "Read 12 books", category: "reading", target: 12, current: 3, unit: "books" },
+    { id: 2, title: "Ship Things Portal", category: "career", target: 4, current: 2, unit: "milestones" },
+    { id: 3, title: "Run 100 km", category: "fitness", target: 100, current: 24, unit: "km" },
+  ]);
 
-  const goals = [
-    { id: 1, title: "Read 12 books", category: "reading", target: 12, unit: "books", current: 3 },
-    { id: 2, title: "Learn React", category: "career", target: 1, unit: "course", current: 0 },
-    { id: 3, title: "Run a marathon", category: "fitness", target: 42.2, unit: "km", current: 0 },
-  ];
+  function handleAdd(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = title.trim();
+    const target = Number(targetValue);
+    if (!trimmed || !(target > 0)) return;
+    setGoals((prev) => [
+      { id: Date.now(), title: trimmed, category, target, current: 0, unit: unit.trim() || "units" },
+      ...prev,
+    ]);
+    setTitle("");
+    setTargetValue("");
+    setUnit("");
+  }
+
+  function incrementGoal(id: number) {
+    setGoals((prev) =>
+      prev.map((g) => (g.id === id ? { ...g, current: Math.min(g.target, g.current + 1) } : g))
+    );
+  }
+
+  function deleteGoal(id: number) {
+    setGoals((prev) => prev.filter((g) => g.id !== id));
+  }
 
   return (
-    <main className="min-h-screen bg-gray-50 py-12">
-      <div className="max-w-7xl mx-auto px-4">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900">Goals</h1>
-          <p className="text-gray-600">Set and track long-term goals</p>
-        </div>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Goals</h1>
+        <p className="text-sm text-muted-foreground">Set targets and track your progress over time.</p>
+      </div>
 
-        {/* Add Goal Form */}
-        <div className="card mb-6">
-          <form className="grid grid-cols-1 gap-4 md:grid-cols-5 max-w-2xl">
+      <Card>
+        <CardHeader>
+          <CardTitle>Add Goal</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleAdd} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Goal Title</label>
-              <Input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="What do you want to achieve?"
-              />
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Title</label>
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What do you want to achieve?" required />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm"
-              >
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Category</label>
+              <Select value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="career">Career</option>
                 <option value="fitness">Fitness</option>
                 <option value="finance">Finance</option>
                 <option value="reading">Reading</option>
                 <option value="education">Education</option>
-              </select>
+              </Select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Target Value</label>
-              <Input
-                type="number"
-                value={targetValue}
-                onChange={(e) => setTargetValue(e.target.value)}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm"
-                placeholder="e.g., 12"
-              />
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Target</label>
+              <Input type="number" min="1" step="any" value={targetValue} onChange={(e) => setTargetValue(e.target.value)} placeholder="e.g., 12" required />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Unit</label>
-              <Input
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                placeholder="e.g., books, kg, $, miles"
-              />
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">Unit</label>
+              <Input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="e.g., books, km" />
             </div>
-            <Button type="submit" className="mt-4 md:mt-0 col-span-5">
-              Set Goal
-            </Button>
+            <div className="sm:col-span-2 lg:col-span-4">
+              <Button type="submit">Set Goal</Button>
+            </div>
           </form>
-        </div>
+        </CardContent>
+      </Card>
 
-        {/* Goals Progress List */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {goals.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No goals yet. Add one above.</p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {goals.map((goal) => {
-            const progress = goal.target > 0 ? Math.round((goal.current / goal.target) * 100) : 0;
+            const progress = goal.target > 0 ? Math.min(100, Math.round((goal.current / goal.target) * 100)) : 0;
             return (
-              <Card key={goal.id} className="border-gray-200">
-                <CardHeader className="p-3">
-                  <CardTitle className="font-medium">{goal.title}</CardTitle>
+              <Card key={goal.id}>
+                <CardHeader>
+                  <CardTitle>{goal.title}</CardTitle>
                 </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-gray-500">{goal.category}</p>
-                  <div className="mt-2">
-                    <p className="font-medium">{goal.current}{goal.unit}</p>
-                    <p className="text-xs text-gray-400">of {goal.target}{goal.unit}</p>
+                <CardContent className="space-y-3">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span className="capitalize">{goal.category}</span>
+                    <span>{progress}%</span>
                   </div>
-                  <div className="mt-3">
-                    <div className="bg-gray-200 rounded-full h-2">
-                      <div
-                        className={`bg-blue-500 rounded-full h-2 w-${progress}%`}
-                        style={{ transition: "width 0.3s ease" }}
-                      ></div>
-                    </div>
-                    <p className="text-xs text-gray-400 ml-2">{progress}%</p>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all"
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+                  <p className="text-sm">
+                    <span className="font-semibold">{goal.current}</span> / {goal.target} {goal.unit}
+                  </p>
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={() => incrementGoal(goal.id)} disabled={goal.current >= goal.target}>
+                      +1 {goal.unit}
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => deleteGoal(goal.id)}>
+                      Delete
+                    </Button>
                   </div>
                 </CardContent>
               </Card>
             );
           })}
         </div>
-      </div>
-    </main>
+      )}
+    </div>
   );
 }

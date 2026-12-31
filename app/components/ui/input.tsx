@@ -4,19 +4,30 @@ import { cn } from "@/lib/utils";
 export const Input = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement>
->(({ className, type = "text", placeholder, ...props }, ref) => {
-  return (
-    <input
-      type={type}
-      className={cn(
-        "block w-full rounded-md border-gray-300 shadow-sm focus:border-primary focus:ring-primary-500 disabled:opacity-50 disabled:pointer-events-none",
-        className,
-      )}
-      {...props}
-      ref={ref}
-      placeholder={placeholder}
-    />
-  );
-});
-
+>(({ className, type = "text", ...props }, ref) => (
+  <input
+    type={type}
+    className={cn(
+      "block h-9 w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm text-foreground shadow-xs placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:opacity-50 disabled:pointer-events-none",
+      className,
+    )}
+    ref={ref}
+    {...props}
+  />
+));
 Input.displayName = "Input";
+
+export const Select = React.forwardRef<
+  HTMLSelectElement,
+  React.SelectHTMLAttributes<HTMLSelectElement>
+>(({ className, ...props }, ref) => (
+  <select
+    className={cn(
+      "block h-9 w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm text-foreground shadow-xs focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:opacity-50 disabled:pointer-events-none",
+      className,
+    )}
+    ref={ref}
+    {...props}
+  />
+));
+Select.displayName = "Select";
