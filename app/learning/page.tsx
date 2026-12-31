@@ -1,107 +1,506 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { cn } from "@/lib/utils";
 
-interface CourseItem {
-  id: number;
+type BlockStatus = "to_learn" | "learning" | "learned";
+
+interface LearningBlock {
+  id: string;
+  topicId: string;
   title: string;
-  provider: string;
-  status: "not-started" | "in-progress" | "completed";
+  status: BlockStatus;
+  notes: string;
+  resourceUrl: string;
+  updatedAt: string;
 }
 
-const NEXT_STATUS: Record<CourseItem["status"], CourseItem["status"]> = {
-  "not-started": "in-progress",
-  "in-progress": "completed",
-  completed: "not-started",
+interface LearningTopic {
+  id: string;
+  title: string;
+  description: string;
+  blocks: LearningBlock[];
+}
+
+const STATUS_LABELS: Record<BlockStatus, string> = {
+  to_learn: "To learn",
+  learning: "Learning",
+  learned: "Learned",
+};
+
+const STATUS_COLORS: Record<BlockStatus, string> = {
+  to_learn: "bg-slate-100 text-slate-700",
+  learning: "bg-amber-100 text-amber-800",
+  learned: "bg-emerald-100 text-emerald-800",
 };
 
 export default function LearningPage() {
-  const [title, setTitle] = useState("");
-  const [provider, setProvider] = useState("");
-  const [status, setStatus] = useState<CourseItem["status"]>("not-started");
-  const [courses, setCourses] = useState<CourseItem[]>([]);
+  const [topics, setTopics] = useState<LearningTopic[]>([]);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<BlockStatus | "all">("all");
+  const [expandedBlockId, setExpandedBlockId] = useState<string | null>(null);
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [draftUrls, setDraftUrls] = useState<Record<string, string>>({});
+  const [savedBlockId, setSavedBlockId] = useState<string | null>(null);
 
-  function handleAdd(e: FormEvent) {
+  const [loading, setLoading] = useState(true);
+  const [unauthorized, setUnauthorized] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [showTopicForm, setShowTopicForm] = useState(false);
+  const [topicTitle, setTopicTitle] = useState("");
+  const [topicDesc, setTopicDesc] = useState("");
+
+  const [showBlockForm, setShowBlockForm] = useState(false);
+  const [blockTitle, setBlockTitle] = useState("");
+  const [blockStatus, setBlockStatus] = useState<BlockStatus>("learning");
+  const [blockUrl, setBlockUrl] = useState("");
+
+  useEffect(() => {
+    fetch("/api/learning", { credentials: "include" })
+      .then(async (res) => {
+        if (res.status === 401) {
+          setUnauthorized(true);
+          return;
+        }
+        if (!res.ok) throw new Error("Failed to load learning topics");
+        const data: LearningTopic[] = await res.json();
+        setTopics(data);
+        if (data.length > 0) setSelectedTopicId(data[0].id);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load learning topics"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const activeTopic = topics.find((t) => t.id === selectedTopicId) ?? topics[0] ?? null;
+  const visibleBlocks = activeTopic
+    ? statusFilter === "all"
+      ? activeTopic.blocks
+      : activeTopic.blocks.filter((b) => b.status === statusFilter)
+    : [];
+
+  async function handleAddTopic(e: FormEvent) {
     e.preventDefault();
-    const trimmed = title.trim();
-    if (!trimmed) return;
-    setCourses((prev) => [{ id: Date.now(), title: trimmed, provider: provider.trim(), status }, ...prev]);
-    setTitle("");
-    setProvider("");
+    if (!topicTitle.trim()) return;
+    setError(null);
+
+    const res = await fetch("/api/learning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ kind: "topic", title: topicTitle.trim(), description: topicDesc.trim() }),
+    });
+    if (!res.ok) {
+      setError("Could not create topic.");
+      return;
+    }
+    const created: LearningTopic = await res.json();
+    setTopics((prev) => [created, ...prev]);
+    setSelectedTopicId(created.id);
+    setTopicTitle("");
+    setTopicDesc("");
+    setShowTopicForm(false);
   }
 
-  function cycleStatus(id: number) {
-    setCourses((prev) => prev.map((c) => (c.id === id ? { ...c, status: NEXT_STATUS[c.status] } : c)));
+  async function handleDeleteTopic(id: string) {
+    setError(null);
+    const res = await fetch(`/api/learning?kind=topic&id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    if (!res.ok) {
+      setError("Could not delete topic.");
+      return;
+    }
+    setTopics((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      if (selectedTopicId === id) setSelectedTopicId(next[0]?.id ?? null);
+      return next;
+    });
   }
 
-  function deleteCourse(id: number) {
-    setCourses((prev) => prev.filter((c) => c.id !== id));
+  async function handleAddBlock(e: FormEvent) {
+    e.preventDefault();
+    if (!activeTopic || !blockTitle.trim()) return;
+    setError(null);
+
+    const res = await fetch("/api/learning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        kind: "block",
+        topicId: activeTopic.id,
+        title: blockTitle.trim(),
+        status: blockStatus,
+        resourceUrl: blockUrl.trim(),
+      }),
+    });
+    if (!res.ok) {
+      setError("Could not add block.");
+      return;
+    }
+    const created: LearningBlock = await res.json();
+    setTopics((prev) =>
+      prev.map((t) => (t.id === activeTopic.id ? { ...t, blocks: [...t.blocks, created] } : t))
+    );
+    setExpandedBlockId(created.id);
+    setDraftNotes((prev) => ({ ...prev, [created.id]: "" }));
+    setDraftUrls((prev) => ({ ...prev, [created.id]: created.resourceUrl }));
+    setBlockTitle("");
+    setBlockUrl("");
+    setShowBlockForm(false);
+  }
+
+  async function updateBlock(block: LearningBlock, patch: Partial<Pick<LearningBlock, "status" | "notes" | "resourceUrl">>) {
+    setError(null);
+    const res = await fetch("/api/learning", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ kind: "block", id: block.id, ...patch }),
+    });
+    if (!res.ok) {
+      setError("Could not update block.");
+      return;
+    }
+    const updated: LearningBlock = await res.json();
+    setTopics((prev) =>
+      prev.map((t) =>
+        t.id === block.topicId
+          ? { ...t, blocks: t.blocks.map((b) => (b.id === updated.id ? updated : b)) }
+          : t
+      )
+    );
+    if (patch.notes !== undefined || patch.resourceUrl !== undefined) {
+      setSavedBlockId(updated.id);
+      setTimeout(() => setSavedBlockId((cur) => (cur === updated.id ? null : cur)), 1500);
+    }
+  }
+
+  async function handleDeleteBlock(block: LearningBlock) {
+    setError(null);
+    const res = await fetch(`/api/learning?kind=block&id=${encodeURIComponent(block.id)}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    if (!res.ok) {
+      setError("Could not delete block.");
+      return;
+    }
+    setTopics((prev) =>
+      prev.map((t) =>
+        t.id === block.topicId
+          ? { ...t, blocks: t.blocks.filter((b) => b.id !== block.id) }
+          : t
+      )
+    );
+    if (expandedBlockId === block.id) setExpandedBlockId(null);
+  }
+
+  function toggleExpand(block: LearningBlock) {
+    if (expandedBlockId === block.id) {
+      setExpandedBlockId(null);
+      return;
+    }
+    setExpandedBlockId(block.id);
+    setDraftNotes((prev) => ({ ...prev, [block.id]: prev[block.id] ?? block.notes }));
+    setDraftUrls((prev) => ({ ...prev, [block.id]: prev[block.id] ?? block.resourceUrl }));
+  }
+
+  if (loading) {
+    return <p className="text-sm text-muted-foreground">Loading learning...</p>;
+  }
+
+  if (unauthorized) {
+    return (
+      <Card className="max-w-md">
+        <CardContent className="space-y-3 p-6">
+          <h1 className="text-lg font-semibold">Sign in to track Learning</h1>
+          <p className="text-sm text-muted-foreground">
+            Your concepts, blocks, and study notes are saved securely to your account in Neon.
+          </p>
+          <Link href="/login">
+            <Button size="sm">Sign In</Button>
+          </Link>
+        </CardContent>
+      </Card>
+    );
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Learning Tracker</h1>
-        <p className="text-sm text-muted-foreground">Track courses and skills you are learning.</p>
+      {error && (
+        <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Learning</h1>
+          <p className="text-sm text-muted-foreground">
+            Organize concepts into blocks with status and notes.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setShowTopicForm((v) => !v)}>
+          {showTopicForm ? "Cancel" : "+ Add Topic"}
+        </Button>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Add Course or Skill</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleAdd} className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Title</label>
-              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Course or skill title" required />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Provider</label>
-              <Input value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="e.g., Udemy, Coursera" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Status</label>
-              <Select value={status} onChange={(e) => setStatus(e.target.value as CourseItem["status"])}>
-                <option value="not-started">Not Started</option>
-                <option value="in-progress">In Progress</option>
-                <option value="completed">Completed</option>
-              </Select>
-            </div>
-            <div className="sm:col-span-3">
-              <Button type="submit">Add Course</Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+      {showTopicForm && (
+        <Card>
+          <CardContent className="pt-5">
+            <form onSubmit={handleAddTopic} className="grid gap-3 sm:grid-cols-2">
+              <Input
+                value={topicTitle}
+                onChange={(e) => setTopicTitle(e.target.value)}
+                placeholder="Topic (e.g., Networking, System Design)"
+                autoFocus
+                required
+              />
+              <Input
+                value={topicDesc}
+                onChange={(e) => setTopicDesc(e.target.value)}
+                placeholder="Short focus note (optional)"
+              />
+              <div className="sm:col-span-2">
+                <Button type="submit" size="sm">Save Topic</Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
 
-      {courses.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No courses yet.</p>
+      {topics.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No topics yet. Click &ldquo;+ Add Topic&rdquo; (e.g., Networking) to start breaking concepts into blocks and notes.
+        </p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {courses.map((course) => (
-            <Card key={course.id}>
-              <CardHeader>
-                <CardTitle>{course.title}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">{course.provider || "Self-study"}</p>
-                <p className="text-xs font-medium capitalize text-muted-foreground">
-                  {course.status.replace("-", " ")}
-                </p>
+        <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
+          {/* Topics Sidebar */}
+          <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+            {topics.map((topic) => {
+              const learned = topic.blocks.filter((b) => b.status === "learned").length;
+              const total = topic.blocks.length;
+              const pct = total > 0 ? Math.round((learned / total) * 100) : 0;
+              const active = activeTopic?.id === topic.id;
+
+              return (
+                <button
+                  key={topic.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTopicId(topic.id);
+                    setShowBlockForm(false);
+                    setExpandedBlockId(null);
+                    setStatusFilter("all");
+                  }}
+                  className={cn(
+                    "min-w-44 shrink-0 cursor-pointer rounded-lg border p-3 text-left transition-colors lg:min-w-0",
+                    active
+                      ? "border-primary bg-card shadow-sm"
+                      : "border-border bg-card/60 hover:border-primary/40"
+                  )}
+                >
+                  <p className="truncate text-sm font-semibold">{topic.title}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {learned} / {total} learned
+                  </p>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                    <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Topic Blocks */}
+          {activeTopic && (
+            <div className="min-w-0 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold tracking-tight">{activeTopic.title}</h2>
+                  {activeTopic.description && (
+                    <p className="text-sm text-muted-foreground">{activeTopic.description}</p>
+                  )}
+                </div>
                 <div className="flex gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => cycleStatus(course.id)}>
-                    Next Status
+                  <Button size="sm" onClick={() => setShowBlockForm((v) => !v)}>
+                    {showBlockForm ? "Cancel" : "+ Add Block"}
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => deleteCourse(course.id)}>
-                    Delete
+                  <Button variant="outline" size="sm" onClick={() => handleDeleteTopic(activeTopic.id)}>
+                    Delete Topic
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
-          ))}
+              </div>
+
+              {showBlockForm && (
+                <Card>
+                  <CardContent className="pt-5">
+                    <form onSubmit={handleAddBlock} className="grid gap-3 sm:grid-cols-3">
+                      <Input
+                        value={blockTitle}
+                        onChange={(e) => setBlockTitle(e.target.value)}
+                        placeholder="Block (e.g., DNS, TCP/IP)"
+                        autoFocus
+                        required
+                      />
+                      <Select value={blockStatus} onChange={(e) => setBlockStatus(e.target.value as BlockStatus)}>
+                        <option value="to_learn">To learn</option>
+                        <option value="learning">Learning</option>
+                        <option value="learned">Learned</option>
+                      </Select>
+                      <Input
+                        type="url"
+                        value={blockUrl}
+                        onChange={(e) => setBlockUrl(e.target.value)}
+                        placeholder="Link (optional)"
+                      />
+                      <div className="sm:col-span-3">
+                        <Button type="submit" size="sm">Save Block</Button>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Status Filter Pills */}
+              {activeTopic.blocks.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {(["all", "to_learn", "learning", "learned"] as const).map((status) => {
+                    const label = status === "all" ? "All" : STATUS_LABELS[status];
+                    const count =
+                      status === "all"
+                        ? activeTopic.blocks.length
+                        : activeTopic.blocks.filter((b) => b.status === status).length;
+                    return (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => setStatusFilter(status)}
+                        className={cn(
+                          "cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                          statusFilter === status
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {visibleBlocks.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {activeTopic.blocks.length === 0
+                    ? "No blocks yet. Split this topic into smaller concepts with \"+ Add Block\"."
+                    : "No blocks in this status."}
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {visibleBlocks.map((block) => {
+                    const expanded = expandedBlockId === block.id;
+                    const noteValue = draftNotes[block.id] ?? block.notes;
+                    const urlValue = draftUrls[block.id] ?? block.resourceUrl;
+
+                    return (
+                      <Card key={block.id}>
+                        <div className="space-y-3 p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleExpand(block)}
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                            >
+                              <span className="truncate text-sm font-medium">{block.title}</span>
+                              <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", STATUS_COLORS[block.status])}>
+                                {STATUS_LABELS[block.status]}
+                              </span>
+                              {block.notes.trim() && !expanded && (
+                                <span className="hidden text-xs text-muted-foreground sm:inline">· Has notes</span>
+                              )}
+                            </button>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <Select
+                                aria-label="Block status"
+                                value={block.status}
+                                onChange={(e) => updateBlock(block, { status: e.target.value as BlockStatus })}
+                                className="h-8 w-28 px-2 text-xs"
+                              >
+                                <option value="to_learn">To learn</option>
+                                <option value="learning">Learning</option>
+                                <option value="learned">Learned</option>
+                              </Select>
+                              <Button variant="secondary" size="sm" onClick={() => toggleExpand(block)}>
+                                {expanded ? "Close" : "Notes"}
+                              </Button>
+                              <Button variant="outline" size="sm" onClick={() => handleDeleteBlock(block)}>
+                                Delete
+                              </Button>
+                            </div>
+                          </div>
+
+                          {expanded && (
+                            <div className="space-y-3 border-t border-border pt-3">
+                              <div>
+                                <label className="mb-1 block text-xs font-medium text-muted-foreground">Notes</label>
+                                <textarea
+                                  rows={5}
+                                  value={noteValue}
+                                  onChange={(e) => setDraftNotes((prev) => ({ ...prev, [block.id]: e.target.value }))}
+                                  placeholder="Write what you learned, key takeaways, examples..."
+                                  className="block w-full rounded-md border border-input bg-card px-3 py-2 text-sm text-foreground shadow-xs placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs font-medium text-muted-foreground">Reference link (optional)</label>
+                                <div className="flex gap-2">
+                                  <Input
+                                    type="url"
+                                    value={urlValue}
+                                    onChange={(e) => setDraftUrls((prev) => ({ ...prev, [block.id]: e.target.value }))}
+                                    placeholder="https://..."
+                                  />
+                                  {block.resourceUrl && (
+                                    <a
+                                      href={block.resourceUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex h-9 shrink-0 items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-accent"
+                                    >
+                                      Open
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <Button
+                                  size="sm"
+                                  onClick={() => updateBlock(block, { notes: noteValue, resourceUrl: urlValue })}
+                                >
+                                  Save Notes
+                                </Button>
+                                {savedBlockId === block.id && (
+                                  <span className="text-xs font-medium text-emerald-600">Saved</span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
