@@ -88,6 +88,29 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ id: String(row.id), name: String(row.name), category: String(row.category), amount: Number(row.amount), dueDay: Number(row.due_day), active: Boolean(row.active) }, { status: 201 });
   }
 
+  if (kind === "transfer") {
+    const from = String(body?.from ?? "").split(":");
+    const to = String(body?.to ?? "").split(":");
+    const amount = Number(body?.amount);
+    const description = typeof body?.description === "string" ? body.description.trim() : "";
+    if (from.length !== 2 || to.length !== 2 || !["account", "cash"].includes(from[0]) ||
+        !["account", "cash"].includes(to[0]) || !UUID_RE.test(from[1]) || !UUID_RE.test(to[1]) ||
+        from.join(":") === to.join(":") || !Number.isFinite(amount) || amount < 0.01 ||
+        amount > 9999999999.99 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.0001) {
+      return NextResponse.json({ error: "Invalid transfer" }, { status: 400 });
+    }
+    try {
+      const [row] = await sql`
+        INSERT INTO finance (user_id, type, category, amount, source, description, transfer_from, transfer_to, transfer_from_kind, transfer_to_kind)
+        VALUES (${user.id}, 'transfer', 'Transfer', ${amount}, '', ${description}, ${from[1]}, ${to[1]}, ${from[0]}, ${to[0]})
+        RETURNING id, type, category, amount, source, description
+      `;
+      return NextResponse.json({ id: String(row.id), type: "transfer", category: "Transfer", amount: Number(row.amount), source: String(row.source), description }, { status: 201 });
+    } catch {
+      return NextResponse.json({ error: "Could not transfer between these accounts" }, { status: 400 });
+    }
+  }
+
   if (kind === "transaction") {
     const type = body?.type === "income" ? "income" : "expense";
     const category = typeof body?.category === "string" && body.category.trim() ? body.category.trim() : "Other";

@@ -290,6 +290,52 @@ class _FinanceScreenState extends State<FinanceScreen> {
     );
   }
 
+  Future<void> _showTransferSheet() async {
+    final sources = <String, String>{
+      for (final a in _accounts) 'account:${a['id']}': '${a['name']}',
+      for (final a in _cash) 'cash:${a['id']}': '${a['name']}',
+    };
+    if (sources.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add at least two accounts first.')));
+      return;
+    }
+    String from = sources.keys.first;
+    String to = sources.keys.last;
+    String amount = '';
+    String note = '';
+    bool saving = false;
+    await showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Transfer between accounts', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          DropdownButtonFormField<String>(initialValue: from, decoration: const InputDecoration(labelText: 'From'), items: sources.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: saving ? null : (v) => setSheet(() => from = v ?? from)),
+          DropdownButtonFormField<String>(initialValue: to, decoration: const InputDecoration(labelText: 'To'), items: sources.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: saving ? null : (v) => setSheet(() => to = v ?? to)),
+          TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (₹)'), onChanged: (v) => amount = v),
+          TextField(decoration: const InputDecoration(labelText: 'Note (optional)'), onChanged: (v) => note = v),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: saving ? null : () async {
+            final value = double.tryParse(amount);
+            if (from == to || value == null || !value.isFinite || value <= 0) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose different accounts and a positive amount.')));
+              return;
+            }
+            setSheet(() => saving = true);
+            try {
+              await widget.api.post('/api/finance', {'kind': 'transfer', 'from': from, 'to': to, 'amount': value, 'description': note});
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) await _load();
+            } catch (e) {
+              if (ctx.mounted) setSheet(() => saving = false);
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+            }
+          }, child: const Text('Save Transfer')),
+        ]),
+      )),
+    );
+  }
+
   Future<void> _showAddTxSheet({bool isPreset = false}) async {
     final sources = _allSources;
     final labelCtrl = TextEditingController();
@@ -567,6 +613,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                           ),
                           const SizedBox(height: 18),
                         ],
+                        OutlinedButton(onPressed: _showTransferSheet, child: const Text('+ Transfer')),
                         SectionLabel(label: 'Transactions', actionLabel: '+ Add', onAction: () => _showAddTxSheet()),
                         if (_transactions.isEmpty)
                           const ObsidianEmpty(icon: Icons.receipt_long_outlined, title: 'No activity yet', subtitle: 'Add a transaction or tap a 1-click preset.')
@@ -574,6 +621,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                           ObsidianGroup(
                             children: _transactions.map((tx) {
                               final isIn = tx['type'] == 'income';
+                              final isTransfer = tx['type'] == 'transfer';
                               final title = '${tx['description'] ?? ''}'.isNotEmpty ? '${tx['description']}' : '${tx['category']}';
                               return Padding(
                                 padding: const EdgeInsets.fromLTRB(16, 13, 6, 13),
@@ -593,7 +641,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                       ),
                                     ),
                                     Text(
-                                      _hideSensitive ? '••••••' : '${isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
+                                      _hideSensitive ? '••••••' : '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
                                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, fontFeatures: Obsidian.mono, color: isIn ? Obsidian.mint : Obsidian.ink),
                                     ),
                                     IconButton(
