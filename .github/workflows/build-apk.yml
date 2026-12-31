@@ -1,10 +1,22 @@
 name: Build Android APK
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
 jobs:
-  apk:
+  release-apk:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -26,12 +38,24 @@ jobs:
       - name: Install packages
         run: flutter pub get
 
-      - name: Build APK
-        run: flutter build apk --debug
+      - name: Build release APK
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SelfOS.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: selfos-android-apk
-          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          name: SelfOS-apk-${{ github.run_number }}
+          path: mobile/build/app/outputs/flutter-apk/SelfOS.apk
           retention-days: 14
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: "SelfOS Android (Build #${{ github.run_number }})"
+          body: "Automated release APK built from commit ${{ github.sha }}."
+          files: mobile/build/app/outputs/flutter-apk/SelfOS.apk
+          make_latest: "true"
