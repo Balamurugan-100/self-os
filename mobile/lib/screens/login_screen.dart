@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../api/api_client.dart';
 import '../theme.dart';
 
@@ -31,6 +32,25 @@ class _LoginScreenState extends State<LoginScreen> {
     _passwordCtrl.dispose();
     _serverCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _continueWithGoogle() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.api.setBaseUrl(_serverCtrl.text);
+      final uri = Uri.parse('${widget.api.baseUrl}/login/mobile');
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched) {
+        setState(() => _error = 'Could not open browser for Google sign-in.');
+      }
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -108,6 +128,24 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: TextStyle(fontSize: 13.5, color: Obsidian.inkMuted, height: 1.4),
                   ),
                   const SizedBox(height: 28),
+                  OutlinedButton.icon(
+                    onPressed: _loading ? null : _continueWithGoogle,
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                    icon: const Icon(Icons.g_mobiledata_rounded, size: 22),
+                    label: const Text('Continue with Google'),
+                  ),
+                  const SizedBox(height: 18),
+                  const Row(
+                    children: [
+                      Expanded(child: Divider(color: Obsidian.hairline)),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Text('or', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                      ),
+                      Expanded(child: Divider(color: Obsidian.hairline)),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
                   ObsidianTabs(
                     items: const [('in', 'Sign in'), ('up', 'Create account')],
                     selected: _isSignUp ? 'up' : 'in',

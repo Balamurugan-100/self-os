@@ -110,12 +110,16 @@ class ApiClient {
     if (!hasSession) return null;
     try {
       final res = await http.get(
-        Uri.parse('$baseUrl/api/auth/get-session'),
+        Uri.parse('$baseUrl/api/auth/mobile-token'),
         headers: _headers(json: false),
       );
       if (res.statusCode != 200) return null;
       final decoded = jsonDecode(res.body);
       if (decoded is Map<String, dynamic> && decoded['user'] is Map<String, dynamic>) {
+        final token = decoded['token']?.toString();
+        if (token != null && token.isNotEmpty) {
+          await _saveAuth(token: token);
+        }
         currentUser = AuthUser.fromJson(decoded['user'] as Map<String, dynamic>);
         return currentUser;
       }
@@ -123,6 +127,16 @@ class ApiClient {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<AuthUser> signInWithToken(String token) async {
+    await _saveAuth(token: token);
+    final user = await restoreSession();
+    if (user == null) {
+      await clearAuth();
+      throw const ApiException('Google sign-in session could not be verified', 401);
+    }
+    return user;
   }
 
   Future<AuthUser> signInEmail(String email, String password) async {

@@ -40,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [pathname, refetch]);
 
   useEffect(() => {
-    if (!session?.user || pathname === "/login") return;
+    if (!session?.user || pathname.startsWith("/login")) return;
     if (readCache("__prefetched__")) return;
     writeCache("__prefetched__", true);
 
@@ -68,7 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [session?.user, pathname]);
 
   useEffect(() => {
-    if (pathname === "/login") return;
+    if (pathname.startsWith("/login")) return;
 
     function onKeyDown(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -111,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pathname, router]);
 
-  if (pathname === "/login") {
+  if (pathname.startsWith("/login")) {
     return <ConfirmProvider>{children}</ConfirmProvider>;
   }
 

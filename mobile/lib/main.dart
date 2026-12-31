@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api/api_client.dart';
@@ -33,6 +35,8 @@ class SelfOSApp extends StatefulWidget {
 
 class _SelfOSAppState extends State<SelfOSApp> {
   final ApiClient _api = ApiClient();
+  final AppLinks _appLinks = AppLinks();
+  StreamSubscription<Uri>? _linkSub;
   bool _booting = true;
   bool _signedIn = false;
 
@@ -40,6 +44,38 @@ class _SelfOSAppState extends State<SelfOSApp> {
   void initState() {
     super.initState();
     _boot();
+    _listenDeepLinks();
+  }
+
+  @override
+  void dispose() {
+    _linkSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _handleAuthUri(Uri uri) async {
+    if (uri.scheme != 'selfos' || uri.host != 'auth') return;
+    final token = uri.queryParameters['token'];
+    if (token == null || token.isEmpty) return;
+    try {
+      await _api.init();
+      await _api.signInWithToken(token);
+      if (mounted) {
+        setState(() {
+          _signedIn = true;
+          _booting = false;
+        });
+      }
+    } catch (_) {
+      // Leave user on login screen if token is invalid/expired.
+    }
+  }
+
+  void _listenDeepLinks() {
+    _linkSub = _appLinks.uriLinkStream.listen(_handleAuthUri);
+    _appLinks.getInitialLink().then((uri) {
+      if (uri != null) _handleAuthUri(uri);
+    });
   }
 
   Future<void> _boot() async {
