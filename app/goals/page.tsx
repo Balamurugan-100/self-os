@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card, CardContent } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { PageSkeleton } from "../components/page-skeleton";
 import { useConfirm } from "../components/confirm-dialog";
 import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
@@ -202,7 +203,7 @@ export default function GoalsPage() {
   }
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading goals...</p>;
+    return <PageSkeleton title="Goals" />;
   }
 
   if (unauthorized) {

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
-import { clearCache } from "@/lib/client-cache";
+import { clearCache, readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { ConfirmProvider } from "./confirm-dialog";
@@ -38,6 +38,34 @@ export function AppShell({ children }: { children: ReactNode }) {
         window.history.replaceState({}, "", url.pathname + url.search + url.hash);
       });
   }, [pathname, refetch]);
+
+  useEffect(() => {
+    if (!session?.user || pathname === "/login") return;
+    if (readCache("__prefetched__")) return;
+    writeCache("__prefetched__", true);
+
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+    const warm = (key: string, url: string) => {
+      if (readCache(key)) return;
+      fetch(url, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : undefined))
+        .then((data) => {
+          if (data !== undefined && !readCache(key)) writeCache(key, data);
+        })
+        .catch(() => {});
+    };
+
+    warm("dashboard", `/api/dashboard?today=${today}`);
+    warm("tasks", "/api/tasks");
+    warm("time", "/api/time");
+    warm("habits", "/api/habits");
+    warm("goals", "/api/goals");
+    warm("learning", "/api/learning");
+    warm("finance", "/api/finance");
+  }, [session?.user, pathname]);
 
   useEffect(() => {
     if (pathname === "/login") return;

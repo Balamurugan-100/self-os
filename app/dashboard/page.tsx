@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
+import { PageSkeleton } from "../components/page-skeleton";
 import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
@@ -108,7 +109,7 @@ export default function Dashboard() {
       : `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading insights...</p>;
+    return <PageSkeleton title="Insights" />;
   }
 
   if (unauthorized) {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { PageSkeleton } from "../components/page-skeleton";
 import { useConfirm } from "../components/confirm-dialog";
 import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
@@ -556,7 +557,7 @@ export default function FinancePage() {
   }
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading finance...</p>;
+    return <PageSkeleton title="Finance" />;
   }
 
   if (unauthorized) {
