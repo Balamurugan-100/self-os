@@ -388,9 +388,10 @@ export default function FinancePage() {
 
   useEffect(() => {
     function onNew() {
-      if (activeTab === "accounts") setOpenForm("account");
-      else if (activeTab === "recurring") setOpenForm("recurring");
-      else if (activeTab === "transactions") setOpenForm("transaction");
+      setActiveTab("transactions");
+      setShowPresetForm(false);
+      setEditing(null);
+      setOpenForm("transaction");
     }
     function onEscape() {
       setOpenForm("none");
@@ -403,7 +404,7 @@ export default function FinancePage() {
       window.removeEventListener("selfos:new", onNew);
       window.removeEventListener("selfos:escape", onEscape);
     };
-  }, [activeTab]);
+  }, []);
 
   async function handleAddTransaction(e: FormEvent) {
     e.preventDefault();

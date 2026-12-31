@@ -254,6 +254,8 @@ export default function TasksPage() {
       setTimeout(() => taskInputRef.current?.focus(), 0);
     }
     function onEscape() {
+      taskInputRef.current?.blur();
+      (document.activeElement as HTMLElement | null)?.blur();
       setShowDetails(false);
       setShowManual(false);
       setExpandedTaskId(null);
