@@ -9,6 +9,16 @@ export async function GET(request: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const sql = getSql();
+  const historyId = request.nextUrl.searchParams.get("history");
+  if (historyId) {
+    const kind = request.nextUrl.searchParams.get("accountKind");
+    if (!UUID_RE.test(historyId) || !["account","cash"].includes(kind ?? "")) return NextResponse.json({error:"Invalid account"},{status:400});
+    const [history, activity] = await Promise.all([
+      sql`SELECT id, recorded_balance, actual_balance, adjustment, reconciled_at FROM finance_reconciliations WHERE user_id=${user.id} AND account_id=${historyId}::uuid AND account_kind=${kind} ORDER BY reconciled_at DESC`,
+      sql`SELECT id,type,category,amount,description,date FROM finance WHERE user_id=${user.id} AND ((balance_source_id=${historyId}::uuid AND balance_source_kind=${kind}) OR (transfer_from=${historyId}::uuid AND transfer_from_kind=${kind}) OR (transfer_to=${historyId}::uuid AND transfer_to_kind=${kind})) ORDER BY date DESC,created_at DESC LIMIT 100`
+    ]);
+    return NextResponse.json({history,activity});
+  }
   const [accounts, cash, cards, recurring, transactions, presets] = await Promise.all([
     sql`SELECT id, name, type, balance FROM finance_accounts WHERE user_id = ${user.id} ORDER BY created_at ASC`,
     sql`SELECT id, name, balance FROM finance_cash WHERE user_id = ${user.id} ORDER BY created_at ASC`,

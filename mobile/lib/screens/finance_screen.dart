@@ -135,11 +135,14 @@ class _FinanceScreenState extends State<FinanceScreen> {
     final category = TextEditingController(text: 'Other');
     final entries = <Map<String,dynamic>>[];
     final expected = (item['balance'] as num).toDouble();
+    final requestId = _reconcileRequestId();
+    final history = widget.api.get('/api/finance?history=${item['id']}&accountKind=$kind');
     String type = 'expense';
     bool busy = false;
     String? error;
     await showDialog<void>(context: context, barrierDismissible: false, builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
-      final target = double.tryParse(actual.text);
+      final parsed = double.tryParse(actual.text);
+      final target = parsed != null && parsed.isFinite ? parsed : null;
       final delta = target == null ? null : ((target-expected-entries.fold<double>(0,(s,e)=>s+(e['type']=='income'?1:-1)*(e['amount'] as double)))*100).round()/100;
       return AlertDialog(
         title: Text('Reconcile ${item['name']}'),
@@ -147,10 +150,20 @@ class _FinanceScreenState extends State<FinanceScreen> {
           Text('Recorded balance: ₹${expected.toStringAsFixed(2)}'),
           TextField(controller: actual, enabled: !busy, keyboardType: const TextInputType.numberWithOptions(decimal:true,signed:true), decoration: const InputDecoration(labelText:'Actual balance'), onChanged: (_) => update((){})),
           Text('Remaining: ₹${delta?.toStringAsFixed(2) ?? "—"}'),
+          if(delta!=null && target!=null) LinearProgressIndicator(value: delta==0?1.0:(1-delta.abs()/max(0.01,(target-expected).abs())).clamp(0.0,1.0).toDouble()),
+          FutureBuilder<dynamic>(future:history,builder:(context,snapshot){
+            if(snapshot.hasError)return const Text('History unavailable');
+            if(!snapshot.hasData)return const SizedBox.shrink();
+            final data=snapshot.data as Map;
+            return ExpansionTile(title:const Text('Account history'),children:[
+              for(final h in (data['history'] as List? ?? [])) ListTile(title:Text('Reconciled ₹${h['actual_balance']}'),subtitle:Text('${h['reconciled_at']} · Adjustment ₹${h['adjustment']}')),
+              for(final t in (data['activity'] as List? ?? [])) ListTile(title:Text('${t['category']} · ₹${t['amount']}'),subtitle:Text('${t['type']} · ${t['description']}')),
+            ]);
+          }),
           DropdownButton<String>(value:type, items: const [DropdownMenuItem(value:'expense',child:Text('Expense')),DropdownMenuItem(value:'income',child:Text('Income'))],onChanged:busy?null:(v)=>update(()=>type=v!)),
           TextField(controller:amount,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Forgotten amount')),
           TextField(controller:category,enabled:!busy,decoration:const InputDecoration(labelText:'Category')),
-          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note')),
+          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note'),onChanged:(v){final n=v.toLowerCase();if(RegExp('tea|coffee|food|dinner|lunch').hasMatch(n))category.text='Food & Dining';else if(RegExp('fuel|bus|train|cab').hasMatch(n))category.text='Travel';else if(n.contains('salary'))category.text='Salary';else if(RegExp('grocery|milk').hasMatch(n))category.text='Groceries';}),
           TextButton(onPressed:busy?null:(){final a=double.tryParse(amount.text);if(a!=null&&a.isFinite&&a>0)update((){entries.add({'type':type,'amount':a,'category':category.text,'note':note.text});amount.clear();note.clear();});},child:const Text('Add forgotten transaction')),
           for(int i=0;i<entries.length;i++) ListTile(title:Text('${entries[i]['type']} ₹${entries[i]['amount']}'),subtitle:Text('${entries[i]['note']}'),trailing:IconButton(onPressed:busy?null:()=>update(()=>entries.removeAt(i)),icon:const Icon(Icons.close))),
           if(error!=null) Text(error!),
@@ -160,7 +173,6 @@ class _FinanceScreenState extends State<FinanceScreen> {
             if(delta!=0){final yes=await showDialog<bool>(context:ctx,builder:(c)=>AlertDialog(title:const Text('Adjust remaining difference?'),content:Text('Record ₹${delta.toStringAsFixed(2)} as a balance adjustment.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Confirm'))]));if(yes!=true||!ctx.mounted)return;}
             update(()=>busy=true);
             try {
-              final requestId = _reconcileRequestId();
               await widget.api.post('/api/finance',{'kind':'reconcile','id':item['id'],'accountKind':kind,'expected':expected,'actual':target,'entries':entries,'adjust':delta!=0,'requestId':requestId});
               if(ctx.mounted) Navigator.pop(ctx);
               await _load();
