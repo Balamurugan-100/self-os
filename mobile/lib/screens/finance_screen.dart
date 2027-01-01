@@ -768,7 +768,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                       ),
                                     ),
                                     Text(
-                                       '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
+                                       _hideSensitive ? '₹ ••••••' : '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
                                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, fontFeatures: Obsidian.mono, color: isIn ? Obsidian.mint : Obsidian.ink),
                                     ),
                                     IconButton(
@@ -879,7 +879,7 @@ class _AccountSection extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        formatInr((item['balance'] as num?) ?? 0, compact: true),
+                        formatInr((item['balance'] as num?) ?? 0, hidden: hideSensitive, compact: true),
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: valueColor ?? Obsidian.ink, fontFeatures: Obsidian.mono),
                       ),
                       IconButton(
