@@ -9,6 +9,16 @@ export async function GET(request: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const sql = getSql();
+  const historyId = request.nextUrl.searchParams.get("history");
+  if (historyId) {
+    const kind = request.nextUrl.searchParams.get("accountKind");
+    if (!UUID_RE.test(historyId) || !["account","cash"].includes(kind ?? "")) return NextResponse.json({error:"Invalid account"},{status:400});
+    const [history, activity] = await Promise.all([
+      sql`SELECT id, recorded_balance, actual_balance, adjustment, reconciled_at FROM finance_reconciliations WHERE user_id=${user.id} AND account_id=${historyId}::uuid AND account_kind=${kind} ORDER BY reconciled_at DESC`,
+      sql`SELECT id,type,category,amount,description,date FROM finance WHERE user_id=${user.id} AND ((balance_source_id=${historyId}::uuid AND balance_source_kind=${kind}) OR (transfer_from=${historyId}::uuid AND transfer_from_kind=${kind}) OR (transfer_to=${historyId}::uuid AND transfer_to_kind=${kind})) ORDER BY date DESC,created_at DESC LIMIT 100`
+    ]);
+    return NextResponse.json({history,activity});
+  }
   const [accounts, cash, cards, recurring, transactions, presets] = await Promise.all([
     sql`SELECT id, name, type, balance FROM finance_accounts WHERE user_id = ${user.id} ORDER BY created_at ASC`,
     sql`SELECT id, name, balance FROM finance_cash WHERE user_id = ${user.id} ORDER BY created_at ASC`,
@@ -36,6 +46,15 @@ export async function POST(request: NextRequest) {
   const kind = String(body?.kind ?? "");
   const sql = getSql();
 
+  if (kind === "reconcile") {
+    const { id, accountKind, expected, actual, entries, adjust, requestId } = body;
+    const money = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 9999999999.99 && Math.abs(n*100-Math.round(n*100)) < 0.0001;
+    if (!UUID_RE.test(String(id)) || !UUID_RE.test(String(requestId)) || !["account","cash"].includes(accountKind) || !money(expected) || !money(actual) || !Array.isArray(entries) || entries.length > 100 || typeof adjust !== "boolean" || entries.some(e => !e || !money(e.amount) || e.amount <= 0 || !["income","expense"].includes(e.type) || typeof e.category !== "string" || typeof e.note !== "string")) return NextResponse.json({error:"Invalid reconciliation"}, {status:400});
+    try {
+      await sql`SELECT reconcile_finance(${user.id}, ${id}::uuid, ${accountKind}, ${expected}, ${actual}, ${JSON.stringify(entries)}::jsonb, ${adjust}, ${requestId}::uuid)`;
+      return NextResponse.json({ok:true});
+    } catch { return NextResponse.json({error:"Reconciliation failed. Refresh balances and try again."},{status:409}); }
+  }
   if (kind === "account") {
     const name = typeof body?.name === "string" ? body.name.trim() : "";
     const type = body?.type === "investment" ? "investment" : "bank";
