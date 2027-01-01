@@ -585,8 +585,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
                         style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, letterSpacing: 1.0, color: Obsidian.inkMuted),
                       ),
                       const SizedBox(height: 6),
-                      if (_hideSensitive) const Align(alignment: Alignment.centerLeft, child: _AmountMask(width: 132, height: 34)) else Text(
-                        formatInr(netWorth),
+                      Text(
+                        formatInr(netWorth, hidden: _hideSensitive),
                         style: const TextStyle(
                           fontSize: 34,
                           fontWeight: FontWeight.w600,
@@ -732,7 +732,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                     border: Border.all(color: Obsidian.hairlineStrong, width: 0.7),
                                   ),
                                   child: Text(
-                                    '${p['label']}  ${_hideSensitive ? '•••' : '₹${p['amount']}'}',
+                                    '${p['label']}  ${_hideSensitive ? '₹ ••••••' : '₹${p['amount']}'}',
                                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, fontFeatures: Obsidian.mono),
                                   ),
                                 ),
@@ -767,7 +767,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                         ],
                                       ),
                                     ),
-                                    if (_hideSensitive) const _AmountMask() else Text(
+                                    Text(
                                        '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
                                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, fontFeatures: Obsidian.mono, color: isIn ? Obsidian.mint : Obsidian.ink),
                                     ),
@@ -808,7 +808,7 @@ class _KVRow extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(label, style: const TextStyle(fontSize: 14, color: Obsidian.inkSecondary)),
-            if (value.contains('•')) const _AmountMask() else Text(
+            Text(
               value,
               style: TextStyle(
                 fontSize: 14.5,
@@ -878,7 +878,7 @@ class _AccountSection extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (hideSensitive) const _AmountMask() else Text(
+                      Text(
                         formatInr((item['balance'] as num?) ?? 0, compact: true),
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: valueColor ?? Obsidian.ink, fontFeatures: Obsidian.mono),
                       ),
@@ -894,27 +894,6 @@ class _AccountSection extends StatelessWidget {
             }).toList(),
           ),
       ],
-    );
-  }
-}
-
-class _AmountMask extends StatelessWidget {
-  final double width;
-  final double height;
-  const _AmountMask({this.width = 64, this.height = 14});
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: 'Amount hidden',
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: Obsidian.inkMuted.withValues(alpha: 0.24),
-          borderRadius: BorderRadius.circular(4),
-        ),
-      ),
     );
   }
 }

@@ -175,7 +175,7 @@ final _inrFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimal
 final _inrCompact = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
 String formatInr(num value, {bool hidden = false, bool compact = false}) {
-  if (hidden) return '••••••';
+  if (hidden) return '₹ ••••••';
   return compact ? _inrCompact.format(value) : _inrFormat.format(value);
 }
 

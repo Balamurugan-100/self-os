@@ -250,7 +250,7 @@ export default function FinancePage() {
 
   const fmt = (value: number) =>
     hideSensitive
-      ? "••••••"
+      ? "₹ ••••••"
       : `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const bankTotal = accounts.filter((a) => a.type === "bank").reduce((s, a) => s + a.balance, 0);
@@ -1022,7 +1022,7 @@ export default function FinancePage() {
                     onClick={() => logPreset(preset)}
                     className="cursor-pointer px-2.5 py-1 text-xs font-medium transition-colors hover:bg-accent"
                   >
-                    {preset.label} · {hideSensitive ? "•••" : `₹${preset.amount}`}
+                    {preset.label} · {hideSensitive ? "₹ ••••••" : `₹${preset.amount}`}
                   </button>
                   <button
                     type="button"
@@ -1137,7 +1137,7 @@ export default function FinancePage() {
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                       <span className={cn("text-sm font-semibold tabular-nums", tx.type === "transfer" ? "text-muted-foreground" : tx.type === "income" ? "text-emerald-400" : "text-red-400")}>
-                        {hideSensitive ? "••••••" : `${tx.type === "transfer" ? "↔ " : tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
+                        {hideSensitive ? "₹ ••••••" : `${tx.type === "transfer" ? "↔ " : tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
                       </span>
                       <Button variant="outline" size="sm" onClick={() => deleteItem("transaction", tx.id)}>Delete</Button>
                     </div>
