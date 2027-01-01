@@ -375,6 +375,11 @@ class _FinanceScreenState extends State<FinanceScreen> {
     final totalOut = _sum(_transactions.where((t) => t['type'] == 'expense').toList(), 'amount');
 
     return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'Add transaction',
+        onPressed: _loading || _error != null ? null : () => _showAddTxSheet(),
+        child: const Icon(Icons.add_rounded),
+      ),
       appBar: AppBar(
         title: const Text('Money'),
         actions: [
@@ -399,7 +404,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                   onRefresh: _load,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 36),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
                     children: [
                       // Hero Balance Header
                       const Text(
@@ -407,8 +412,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
                         style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, letterSpacing: 1.0, color: Obsidian.inkMuted),
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        formatInr(netWorth, hidden: _hideSensitive),
+                      if (_hideSensitive) const Align(alignment: Alignment.centerLeft, child: _AmountMask(width: 132, height: 34)) else Text(
+                        formatInr(netWorth),
                         style: const TextStyle(
                           fontSize: 34,
                           fontWeight: FontWeight.w600,
@@ -563,7 +568,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                           ),
                           const SizedBox(height: 18),
                         ],
-                        SectionLabel(label: 'Transactions', actionLabel: '+ Add', onAction: () => _showAddTxSheet()),
+                        const SectionLabel(label: 'Transactions'),
                         if (_transactions.isEmpty)
                           const ObsidianEmpty(icon: Icons.receipt_long_outlined, title: 'No activity yet', subtitle: 'Add a transaction or tap a 1-click preset.')
                         else
@@ -589,8 +594,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                         ],
                                       ),
                                     ),
-                                    Text(
-                                      _hideSensitive ? '••••••' : '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
+                                    if (_hideSensitive) const _AmountMask() else Text(
+                                       '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
                                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, fontFeatures: Obsidian.mono, color: isIn ? Obsidian.mint : Obsidian.ink),
                                     ),
                                     IconButton(
@@ -630,7 +635,7 @@ class _KVRow extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(label, style: const TextStyle(fontSize: 14, color: Obsidian.inkSecondary)),
-            Text(
+            if (value.contains('•')) const _AmountMask() else Text(
               value,
               style: TextStyle(
                 fontSize: 14.5,
@@ -700,8 +705,8 @@ class _AccountSection extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Text(
-                        formatInr((item['balance'] as num?) ?? 0, hidden: hideSensitive, compact: true),
+                      if (hideSensitive) const _AmountMask() else Text(
+                        formatInr((item['balance'] as num?) ?? 0, compact: true),
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: valueColor ?? Obsidian.ink, fontFeatures: Obsidian.mono),
                       ),
                       IconButton(
@@ -716,6 +721,27 @@ class _AccountSection extends StatelessWidget {
             }).toList(),
           ),
       ],
+    );
+  }
+}
+
+class _AmountMask extends StatelessWidget {
+  final double width;
+  final double height;
+  const _AmountMask({this.width = 64, this.height = 14});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Amount hidden',
+      child: Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: Obsidian.inkMuted.withValues(alpha: 0.24),
+          borderRadius: BorderRadius.circular(4),
+        ),
+      ),
     );
   }
 }
