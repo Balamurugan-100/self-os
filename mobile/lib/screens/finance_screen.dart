@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../theme.dart';
@@ -127,7 +128,62 @@ class _FinanceScreenState extends State<FinanceScreen> {
     }
   }
 
+  Future<void> _reconcile(String kind, Map<String, dynamic> item) async {
+    final actual = TextEditingController(text: '${item['balance']}');
+    final amount = TextEditingController();
+    final note = TextEditingController();
+    final category = TextEditingController(text: 'Other');
+    final entries = <Map<String,dynamic>>[];
+    final expected = (item['balance'] as num).toDouble();
+    String type = 'expense';
+    bool busy = false;
+    String? error;
+    await showDialog<void>(context: context, barrierDismissible: false, builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
+      final target = double.tryParse(actual.text);
+      final delta = target == null ? null : ((target-expected-entries.fold<double>(0,(s,e)=>s+(e['type']=='income'?1:-1)*(e['amount'] as double)))*100).round()/100;
+      return AlertDialog(
+        title: Text('Reconcile ${item['name']}'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Recorded balance: ₹${expected.toStringAsFixed(2)}'),
+          TextField(controller: actual, enabled: !busy, keyboardType: const TextInputType.numberWithOptions(decimal:true,signed:true), decoration: const InputDecoration(labelText:'Actual balance'), onChanged: (_) => update((){})),
+          Text('Remaining: ₹${delta?.toStringAsFixed(2) ?? "—"}'),
+          DropdownButton<String>(value:type, items: const [DropdownMenuItem(value:'expense',child:Text('Expense')),DropdownMenuItem(value:'income',child:Text('Income'))],onChanged:busy?null:(v)=>update(()=>type=v!)),
+          TextField(controller:amount,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Forgotten amount')),
+          TextField(controller:category,enabled:!busy,decoration:const InputDecoration(labelText:'Category')),
+          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note')),
+          TextButton(onPressed:busy?null:(){final a=double.tryParse(amount.text);if(a!=null&&a.isFinite&&a>0)update((){entries.add({'type':type,'amount':a,'category':category.text,'note':note.text});amount.clear();note.clear();});},child:const Text('Add forgotten transaction')),
+          for(int i=0;i<entries.length;i++) ListTile(title:Text('${entries[i]['type']} ₹${entries[i]['amount']}'),subtitle:Text('${entries[i]['note']}'),trailing:IconButton(onPressed:busy?null:()=>update(()=>entries.removeAt(i)),icon:const Icon(Icons.close))),
+          if(error!=null) Text(error!),
+        ])),
+        actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+          FilledButton(onPressed:busy||delta==null||target==null||!target.isFinite?null:() async {
+            if(delta!=0){final yes=await showDialog<bool>(context:ctx,builder:(c)=>AlertDialog(title:const Text('Adjust remaining difference?'),content:Text('Record ₹${delta.toStringAsFixed(2)} as a balance adjustment.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Confirm'))]));if(yes!=true||!ctx.mounted)return;}
+            update(()=>busy=true);
+            try {
+              final requestId = _reconcileRequestId();
+              await widget.api.post('/api/finance',{'kind':'reconcile','id':item['id'],'accountKind':kind,'expected':expected,'actual':target,'entries':entries,'adjust':delta!=0,'requestId':requestId});
+              if(ctx.mounted) Navigator.pop(ctx);
+              await _load();
+            } catch (_) {if(ctx.mounted)update((){busy=false;error='Could not reconcile. Refresh and retry.';});}
+          },child:Text(busy?'Saving…':'Reconcile'))],
+      );
+    }));
+    actual.dispose();amount.dispose();note.dispose();category.dispose();
+  }
+
+  String _reconcileRequestId() {
+    final random = Random.secure();
+    final chars = List.generate(32, (_) => random.nextInt(16).toRadixString(16));
+    chars[12]='4';chars[16]=(8+random.nextInt(4)).toRadixString(16);
+    final s=chars.join();
+    return '${s.substring(0,8)}-${s.substring(8,12)}-${s.substring(12,16)}-${s.substring(16,20)}-${s.substring(20)}';
+  }
+
   Future<void> _editBalance(String kind, Map<String, dynamic> item) async {
+    if (kind != 'card') {
+      await _reconcile(kind, item);
+      return;
+    }
     final ctrl = TextEditingController(text: '${item['balance']}');
     await showDialog(
       context: context,

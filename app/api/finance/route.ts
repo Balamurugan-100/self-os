@@ -36,6 +36,15 @@ export async function POST(request: NextRequest) {
   const kind = String(body?.kind ?? "");
   const sql = getSql();
 
+  if (kind === "reconcile") {
+    const { id, accountKind, expected, actual, entries, adjust, requestId } = body;
+    const money = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 9999999999.99 && Math.abs(n*100-Math.round(n*100)) < 0.0001;
+    if (!UUID_RE.test(String(id)) || !UUID_RE.test(String(requestId)) || !["account","cash"].includes(accountKind) || !money(expected) || !money(actual) || !Array.isArray(entries) || entries.length > 100 || typeof adjust !== "boolean" || entries.some(e => !e || !money(e.amount) || e.amount <= 0 || !["income","expense"].includes(e.type) || typeof e.category !== "string" || typeof e.note !== "string")) return NextResponse.json({error:"Invalid reconciliation"}, {status:400});
+    try {
+      await sql`SELECT reconcile_finance(${user.id}, ${id}::uuid, ${accountKind}, ${expected}, ${actual}, ${JSON.stringify(entries)}::jsonb, ${adjust}, ${requestId}::uuid)`;
+      return NextResponse.json({ok:true});
+    } catch { return NextResponse.json({error:"Reconciliation failed. Refresh balances and try again."},{status:409}); }
+  }
   if (kind === "account") {
     const name = typeof body?.name === "string" ? body.name.trim() : "";
     const type = body?.type === "investment" ? "investment" : "bank";

@@ -304,6 +304,14 @@ export default function FinancePage() {
     }
   }
 
+  const [catchups, setCatchups] = useState<{type:string;amount:number;category:string;note:string}[]>([]);
+  const [reconcileBusy,setReconcileBusy] = useState(false);
+  const [catchAmount,setCatchAmount] = useState("");
+  const [catchNote,setCatchNote] = useState("");
+  const [catchCategory,setCatchCategory] = useState("Other");
+  const [catchType,setCatchType] = useState("expense");
+  const selectedBalance = editing ? (editing.section === "accounts" ? accounts : editing.section === "cash" ? cashItems : cards).find(a=>a.id===editing.id)?.balance ?? 0 : 0;
+  const difference = Math.round((Number(editing?.value)-selectedBalance-catchups.reduce((sum,e)=>sum+(e.type==="income"?e.amount:-e.amount),0))*100)/100;
   async function saveBalance() {
     if (!editing) return;
     const value = Number(editing.value);
@@ -312,6 +320,20 @@ export default function FinancePage() {
       return;
     }
     const kind = editing.section === "accounts" ? "account" : editing.section === "cash" ? "cash" : "card";
+    if (kind !== "card") {
+      if (reconcileBusy || !editing.value.trim() || !Number.isFinite(value)) return;
+      if (difference !== 0 && !window.confirm("Record remaining difference as a balance adjustment?")) return;
+      setReconcileBusy(true);
+      try {
+        const res = await fetch("/api/finance", {method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind:"reconcile",id:editing.id,accountKind:kind,expected:selectedBalance,actual:value,entries:catchups,adjust:difference!==0,requestId:crypto.randomUUID()})});
+        if (!res.ok) throw new Error("Reconciliation failed. Refresh and retry.");
+        await refreshBalances();
+        const data = await fetch("/api/finance",{credentials:"include",cache:"no-store"}).then(r=>r.json());
+        if (Array.isArray(data.transactions)) setTransactions(data.transactions);
+        setEditing(null); setCatchups([]);
+      } catch { setError("Could not reconcile balance. Refresh before retrying."); } finally {setReconcileBusy(false);}
+      return;
+    }
     const res = await fetch("/api/finance", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -764,13 +786,21 @@ export default function FinancePage() {
                         {editing?.section === "accounts" && editing.id === acc.id ? (
                           <>
                             <Input type="number" step="0.01" className="w-28" value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} autoFocus />
-                            <Button size="sm" onClick={saveBalance}>Save</Button>
-                            <Button variant="outline" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+                            {editing.section !== "cards" && (<div className="grid gap-2 min-w-48">
+  <span>Actual balance · Difference ₹{difference.toFixed(2)}</span>
+  <Select value={catchType} onChange={e=>setCatchType(e.target.value)}><option value="expense">Expense</option><option value="income">Income</option></Select>
+  <Input type="number" step="0.01" placeholder="Forgotten amount" value={catchAmount} onChange={e=>setCatchAmount(e.target.value)}/>
+  <Input placeholder="Category" value={catchCategory} onChange={e=>setCatchCategory(e.target.value)}/>
+  <Input placeholder="Note" value={catchNote} onChange={e=>setCatchNote(e.target.value)}/>
+  <Button size="sm" disabled={reconcileBusy} onClick={()=>{if(Number(catchAmount)>0){setCatchups([...catchups,{type:catchType,amount:Number(catchAmount),category:catchCategory,note:catchNote}]);setCatchAmount("");setCatchNote("");}}}>Add forgotten transaction</Button>
+  {catchups.map((e,i)=><div key={i}>{e.type} ₹{e.amount} {e.note} <button onClick={()=>setCatchups(catchups.filter((_,j)=>i!==j))}>Remove</button></div>)}
+</div>)}<Button size="sm" disabled={reconcileBusy} onClick={saveBalance}>{editing.section === "cards" ? "Save" : "Confirm reconciliation"}</Button>
+                            <Button variant="outline" size="sm" onClick={() => {setEditing(null);setCatchups([]);}}>Cancel</Button>
                           </>
                         ) : (
                           <>
                             <span className="text-sm font-semibold">{fmt(acc.balance)}</span>
-                            <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "accounts", id: acc.id, value: String(acc.balance) })}>Edit</Button>
+                            <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "accounts", id: acc.id, value: String(acc.balance) })}>Reconcile</Button>
                             <Button variant="outline" size="sm" onClick={() => deleteItem("account", acc.id)}>Delete</Button>
                           </>
                         )}
@@ -818,13 +848,21 @@ export default function FinancePage() {
                         {editing?.section === "cash" && editing.id === item.id ? (
                           <>
                             <Input type="number" step="0.01" className="w-28" value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} autoFocus />
-                            <Button size="sm" onClick={saveBalance}>Save</Button>
-                            <Button variant="outline" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+                            {editing.section !== "cards" && (<div className="grid gap-2 min-w-48">
+  <span>Actual balance · Difference ₹{difference.toFixed(2)}</span>
+  <Select value={catchType} onChange={e=>setCatchType(e.target.value)}><option value="expense">Expense</option><option value="income">Income</option></Select>
+  <Input type="number" step="0.01" placeholder="Forgotten amount" value={catchAmount} onChange={e=>setCatchAmount(e.target.value)}/>
+  <Input placeholder="Category" value={catchCategory} onChange={e=>setCatchCategory(e.target.value)}/>
+  <Input placeholder="Note" value={catchNote} onChange={e=>setCatchNote(e.target.value)}/>
+  <Button size="sm" disabled={reconcileBusy} onClick={()=>{if(Number(catchAmount)>0){setCatchups([...catchups,{type:catchType,amount:Number(catchAmount),category:catchCategory,note:catchNote}]);setCatchAmount("");setCatchNote("");}}}>Add forgotten transaction</Button>
+  {catchups.map((e,i)=><div key={i}>{e.type} ₹{e.amount} {e.note} <button onClick={()=>setCatchups(catchups.filter((_,j)=>i!==j))}>Remove</button></div>)}
+</div>)}<Button size="sm" disabled={reconcileBusy} onClick={saveBalance}>{editing.section === "cards" ? "Save" : "Confirm reconciliation"}</Button>
+                            <Button variant="outline" size="sm" onClick={() => {setEditing(null);setCatchups([]);}}>Cancel</Button>
                           </>
                         ) : (
                           <>
                             <span className="text-sm font-semibold">{fmt(item.balance)}</span>
-                            <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "cash", id: item.id, value: String(item.balance) })}>Edit</Button>
+                            <Button variant="secondary" size="sm" onClick={() => setEditing({ section: "cash", id: item.id, value: String(item.balance) })}>Reconcile</Button>
                             <Button variant="outline" size="sm" onClick={() => deleteItem("cash", item.id)}>Delete</Button>
                           </>
                         )}
@@ -878,8 +916,16 @@ export default function FinancePage() {
                         {editing?.section === "cards" && editing.id === card.id ? (
                           <>
                             <Input type="number" step="0.01" className="w-28" value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} autoFocus />
-                            <Button size="sm" onClick={saveBalance}>Save</Button>
-                            <Button variant="outline" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+                            {editing.section !== "cards" && (<div className="grid gap-2 min-w-48">
+  <span>Actual balance · Difference ₹{difference.toFixed(2)}</span>
+  <Select value={catchType} onChange={e=>setCatchType(e.target.value)}><option value="expense">Expense</option><option value="income">Income</option></Select>
+  <Input type="number" step="0.01" placeholder="Forgotten amount" value={catchAmount} onChange={e=>setCatchAmount(e.target.value)}/>
+  <Input placeholder="Category" value={catchCategory} onChange={e=>setCatchCategory(e.target.value)}/>
+  <Input placeholder="Note" value={catchNote} onChange={e=>setCatchNote(e.target.value)}/>
+  <Button size="sm" disabled={reconcileBusy} onClick={()=>{if(Number(catchAmount)>0){setCatchups([...catchups,{type:catchType,amount:Number(catchAmount),category:catchCategory,note:catchNote}]);setCatchAmount("");setCatchNote("");}}}>Add forgotten transaction</Button>
+  {catchups.map((e,i)=><div key={i}>{e.type} ₹{e.amount} {e.note} <button onClick={()=>setCatchups(catchups.filter((_,j)=>i!==j))}>Remove</button></div>)}
+</div>)}<Button size="sm" disabled={reconcileBusy} onClick={saveBalance}>{editing.section === "cards" ? "Save" : "Confirm reconciliation"}</Button>
+                            <Button variant="outline" size="sm" onClick={() => {setEditing(null);setCatchups([]);}}>Cancel</Button>
                           </>
                         ) : (
                           <>
