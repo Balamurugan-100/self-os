@@ -252,17 +252,21 @@ class _FinanceScreenState extends State<FinanceScreen> {
     String type = 'expense';
     bool busy = false;
     String? error;
-    await showDialog<void>(context: context, barrierDismissible: false, builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
       final parsed = double.tryParse(actual.text);
       final target = parsed != null && parsed.isFinite ? parsed : null;
       final delta = target == null ? null : ((target-expected-entries.fold<double>(0,(s,e)=>s+(e['type']=='income'?1:-1)*(e['amount'] as double)))*100).round()/100;
-      return AlertDialog(
-        title: Text('Reconcile ${item['name']}'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      return Scaffold(
+        appBar: AppBar(title: const Text('Reconcile balance'), automaticallyImplyLeading: !busy),
+        body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${item['name']}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 20),
           Text('Recorded balance: ₹${expected.toStringAsFixed(2)}'),
-          TextField(controller: actual, enabled: !busy, keyboardType: const TextInputType.numberWithOptions(decimal:true,signed:true), decoration: const InputDecoration(labelText:'Actual balance'), onChanged: (_) => update((){})),
+          TextField(controller: actual, enabled: !busy, keyboardType: const TextInputType.numberWithOptions(decimal:true,signed:true), decoration: const InputDecoration(labelText:'Actual balance'), onChanged: (v) => update(() {final n=double.tryParse(v);if(n!=null&&n.isFinite){type=n>expected?'income':'expense';category.text=_categoriesFor(type).first;}})),
+          const SizedBox(height: 16),
           Text('Remaining: ₹${delta?.toStringAsFixed(2) ?? "—"}'),
           if(delta!=null && target!=null) LinearProgressIndicator(value: delta==0?1.0:(1-delta.abs()/max(0.01,(target-expected).abs())).clamp(0.0,1.0).toDouble()),
+          const SizedBox(height: 24),
           FutureBuilder<dynamic>(future:history,builder:(context,snapshot){
             if(snapshot.hasError)return const Text('History unavailable');
             if(!snapshot.hasData)return const SizedBox.shrink();
@@ -272,15 +276,21 @@ class _FinanceScreenState extends State<FinanceScreen> {
               for(final t in (data['activity'] as List? ?? [])) ListTile(title:Text('${t['category']} · ₹${t['amount']}'),subtitle:Text('${t['type']} · ${t['description']}')),
             ]);
           }),
-          DropdownButton<String>(value:type, items: const [DropdownMenuItem(value:'expense',child:Text('Expense')),DropdownMenuItem(value:'income',child:Text('Income'))],onChanged:busy?null:(v)=>update((){type=v!;category.text=_categoriesFor(type).first;})),
+          const SizedBox(height: 24),
+          const Text('Add missing transaction', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 12),
+          ObsidianTabs(items: const [('expense','Expense'),('income','Income')], selected: type, onSelected: (v) {if(!busy) {update((){type=v;category.text=_categoriesFor(type).first;});}}),
+          const SizedBox(height: 16),
           TextField(controller:amount,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Forgotten amount')),
+          const SizedBox(height: 12),
           _CategoryField(value: category.text, categories: _categoriesFor(type), onChanged: busy ? null : (v) => update(() => category.text = v)),
-          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note'),onChanged:(v){update(() {final n=v.toLowerCase();if(RegExp('tea|coffee|food|dinner|lunch').hasMatch(n)) {category.text='Food & Drinks';} else if(RegExp('fuel|bus|train|cab').hasMatch(n)) {category.text='Transport & Fuel';} else if(n.contains('salary')) {category.text='Salary';} else if(RegExp('grocery|milk').hasMatch(n)) {category.text='Groceries';}});}),
+          const SizedBox(height: 12),
+          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note'),onChanged:(v){update(() {final n=v.toLowerCase();if(type=='income') {if(n.contains('salary')) {category.text='Salary';} else if(n.contains('refund')) {category.text='Refunds';}} else if(RegExp('tea|coffee|food|dinner|lunch').hasMatch(n)) {category.text='Food & Drinks';} else if(RegExp('fuel|bus|train|cab').hasMatch(n)) {category.text='Transport & Fuel';} else if(RegExp('grocery|milk').hasMatch(n)) {category.text='Groceries';}});}),
           TextButton(onPressed:busy?null:(){final a=double.tryParse(amount.text);if(a!=null&&a.isFinite&&a>0)update((){entries.add({'type':type,'amount':a,'category':category.text,'note':note.text});amount.clear();note.clear();});},child:const Text('Add forgotten transaction')),
           for(int i=0;i<entries.length;i++) ListTile(title:Text('${entries[i]['type']} ₹${entries[i]['amount']}'),subtitle:Text('${entries[i]['note']}'),trailing:IconButton(onPressed:busy?null:()=>update(()=>entries.removeAt(i)),icon:const Icon(Icons.close))),
           if(error!=null) Text(error!),
-        ])),
-        actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+        ]))),
+        bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(20), child:
           FilledButton(onPressed:busy||delta==null||target==null||!target.isFinite?null:() async {
             if(delta!=0){final yes=await showDialog<bool>(context:ctx,builder:(c)=>AlertDialog(title:const Text('Adjust remaining difference?'),content:Text('Record ₹${delta.toStringAsFixed(2)} as a balance adjustment.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Confirm'))]));if(yes!=true||!ctx.mounted)return;}
             update(()=>busy=true);
@@ -289,9 +299,9 @@ class _FinanceScreenState extends State<FinanceScreen> {
               if(ctx.mounted) Navigator.pop(ctx);
               await _load();
             } catch (_) {if(ctx.mounted)update((){busy=false;error='Could not reconcile. Refresh and retry.';});}
-          },child:Text(busy?'Saving…':'Reconcile'))],
+          },child:Text(busy?'Saving…':'Complete reconciliation')))),
       );
-    }));
+    })));
     actual.dispose();amount.dispose();note.dispose();category.dispose();
   }
 
