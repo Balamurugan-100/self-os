@@ -732,7 +732,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                     border: Border.all(color: Obsidian.hairlineStrong, width: 0.7),
                                   ),
                                   child: Text(
-                                    '${p['label']}  ${_hideSensitive ? '₹ ••••••' : '₹${p['amount']}'}',
+                                    '${p['label']}  ${_hideSensitive ? '₹ ———' : '₹${p['amount']}'}',
                                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, fontFeatures: Obsidian.mono),
                                   ),
                                 ),
@@ -768,7 +768,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                       ),
                                     ),
                                     Text(
-                                       _hideSensitive ? '₹ ••••••' : '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
+                                       _hideSensitive ? '₹ ———' : '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
                                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, fontFeatures: Obsidian.mono, color: isIn ? Obsidian.mint : Obsidian.ink),
                                     ),
                                     IconButton(
