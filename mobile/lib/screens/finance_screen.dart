@@ -19,6 +19,111 @@ const _txCategories = [
   'Other',
 ];
 
+
+IconData _categoryIcon(String category) => switch (category) {
+  'Food & Tea' => Icons.coffee_outlined,
+  'Food & Dining' => Icons.restaurant_outlined,
+  'Groceries' => Icons.shopping_basket_outlined,
+  'Travel' => Icons.directions_bus_outlined,
+  'Bills & Utilities' || 'Utilities' => Icons.bolt_outlined,
+  'Rent' => Icons.home_outlined,
+  'Shopping' => Icons.shopping_bag_outlined,
+  'Health' => Icons.favorite_border,
+  'MF / SIP' => Icons.trending_up,
+  'Loan / EMI' => Icons.account_balance_outlined,
+  'Salary' => Icons.payments_outlined,
+  'Subscription' => Icons.subscriptions_outlined,
+  _ => Icons.category_outlined,
+};
+
+class _CategoryField extends StatelessWidget {
+  final String value;
+  final List<String> categories;
+  final ValueChanged<String>? onChanged;
+  const _CategoryField({required this.value, required this.categories, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onChanged == null ? null : () async {
+        FocusScope.of(context).unfocus();
+        final selected = await showModalBottomSheet<String>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          showDragHandle: true,
+          builder: (_) => _CategoryPicker(value: value, categories: categories),
+        );
+        if (context.mounted && selected != null) onChanged?.call(selected);
+      },
+      child: InputDecorator(
+        decoration: InputDecoration(labelText: 'Category', enabled: onChanged != null),
+        child: Row(children: [
+          Icon(_categoryIcon(value), size: 20, color: Obsidian.inkSecondary),
+          const SizedBox(width: 12),
+          Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w500))),
+          const Icon(Icons.chevron_right, size: 20),
+        ]),
+      ),
+    );
+  }
+}
+
+class _CategoryPicker extends StatefulWidget {
+  final String value;
+  final List<String> categories;
+  const _CategoryPicker({required this.value, required this.categories});
+  @override
+  State<_CategoryPicker> createState() => _CategoryPickerState();
+}
+
+class _CategoryPickerState extends State<_CategoryPicker> {
+  String query = '';
+  @override
+  Widget build(BuildContext context) {
+    final filtered = widget.categories.where((c) => c.toLowerCase().contains(query.trim().toLowerCase())).toList();
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(top: false, child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.58,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Expanded(child: Text('Select category', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w600))),
+              IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), tooltip: 'Close'),
+            ]),
+            const SizedBox(height: 8),
+            TextField(onChanged: (v) => setState(() => query = v), decoration: const InputDecoration(hintText: 'Search categories', prefixIcon: Icon(Icons.search))),
+          ])),
+          Expanded(child: filtered.isEmpty
+            ? const Center(child: Text('No matching categories'))
+            : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              itemCount: filtered.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 4),
+              itemBuilder: (context, index) {
+                final c = filtered[index];
+                final selected = c == widget.value;
+                return ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  selected: selected,
+                  selectedTileColor: Obsidian.accentSoft,
+                  selectedColor: Obsidian.ink,
+                  leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: Obsidian.surfaceRaised, borderRadius: BorderRadius.circular(10)), child: Icon(_categoryIcon(c), color: selected ? Obsidian.accent : Obsidian.inkSecondary)),
+                  title: Text(c, style: const TextStyle(fontWeight: FontWeight.w500)),
+                  trailing: selected ? const Icon(Icons.check_circle, color: Obsidian.accent) : null,
+                  onTap: () => Navigator.pop(context, c),
+                );
+              },
+            )),
+        ]),
+      )),
+    );
+  }
+}
+
 class FinanceScreen extends StatefulWidget {
   final ApiClient api;
   final VoidCallback onUnauthorized;
@@ -162,8 +267,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
           }),
           DropdownButton<String>(value:type, items: const [DropdownMenuItem(value:'expense',child:Text('Expense')),DropdownMenuItem(value:'income',child:Text('Income'))],onChanged:busy?null:(v)=>update(()=>type=v!)),
           TextField(controller:amount,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Forgotten amount')),
-          TextField(controller:category,enabled:!busy,decoration:const InputDecoration(labelText:'Category')),
-          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note'),onChanged:(v){final n=v.toLowerCase();if(RegExp('tea|coffee|food|dinner|lunch').hasMatch(n)) {category.text='Food & Dining';} else if(RegExp('fuel|bus|train|cab').hasMatch(n)) {category.text='Travel';} else if(n.contains('salary')) {category.text='Salary';} else if(RegExp('grocery|milk').hasMatch(n)) {category.text='Groceries';}}),
+          _CategoryField(value: category.text, categories: _txCategories, onChanged: busy ? null : (v) => update(() => category.text = v)),
+          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note'),onChanged:(v){update(() {final n=v.toLowerCase();if(RegExp('tea|coffee|food|dinner|lunch').hasMatch(n)) {category.text='Food & Dining';} else if(RegExp('fuel|bus|train|cab').hasMatch(n)) {category.text='Travel';} else if(n.contains('salary')) {category.text='Salary';} else if(RegExp('grocery|milk').hasMatch(n)) {category.text='Groceries';}});}),
           TextButton(onPressed:busy?null:(){final a=double.tryParse(amount.text);if(a!=null&&a.isFinite&&a>0)update((){entries.add({'type':type,'amount':a,'category':category.text,'note':note.text});amount.clear();note.clear();});},child:const Text('Add forgotten transaction')),
           for(int i=0;i<entries.length;i++) ListTile(title:Text('${entries[i]['type']} ₹${entries[i]['amount']}'),subtitle:Text('${entries[i]['note']}'),trailing:IconButton(onPressed:busy?null:()=>update(()=>entries.removeAt(i)),icon:const Icon(Icons.close))),
           if(error!=null) Text(error!),
@@ -315,12 +420,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
               const SizedBox(height: 14),
               TextField(controller: nameCtrl, autofocus: true, decoration: const InputDecoration(hintText: 'Rent, SIP, Loan...')),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: cat,
-                decoration: const InputDecoration(labelText: 'Category'),
-                items: _recurringCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                onChanged: (v) => setSheet(() => cat = v ?? 'Rent'),
-              ),
+              _CategoryField(value: cat, categories: _recurringCategories, onChanged: (v) => setSheet(() => cat = v)),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -393,11 +493,9 @@ class _FinanceScreenState extends State<FinanceScreen> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(key: ValueKey(from), initialValue: to, decoration: const InputDecoration(labelText: 'To account'), isExpanded: true, items: transferSources.entries.where((e) => e.key != from).map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: saving ? null : (v) => setSheet(() => to = v)),
             ] else ...[
-              Row(children: [
-                Expanded(child: DropdownButtonFormField<String>(initialValue: cat, decoration: const InputDecoration(labelText: 'Category'), isExpanded: true, items: _txCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(), onChanged: saving ? null : (v) => setSheet(() => cat = v ?? cat))),
-                const SizedBox(width: 10),
-                Expanded(child: DropdownButtonFormField<String>(initialValue: source, decoration: const InputDecoration(labelText: 'Source'), isExpanded: true, items: sources.isEmpty ? const [DropdownMenuItem(value: '', child: Text('Unassigned'))] : sources.toSet().map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(), onChanged: saving ? null : (v) => setSheet(() => source = v ?? ''))),
-              ]),
+              _CategoryField(value: cat, categories: _txCategories, onChanged: saving ? null : (v) => setSheet(() => cat = v)),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(initialValue: source, decoration: const InputDecoration(labelText: 'Source'), isExpanded: true, items: sources.isEmpty ? const [DropdownMenuItem(value: '', child: Text('Unassigned'))] : sources.toSet().map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(), onChanged: saving ? null : (v) => setSheet(() => source = v ?? '')),
             ],
             if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error))),
             const SizedBox(height: 16),
