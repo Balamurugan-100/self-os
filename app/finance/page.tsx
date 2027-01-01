@@ -68,20 +68,8 @@ const TABS: { id: FinanceTab; label: string }[] = [
 
 const RECURRING_CATEGORIES = ["Rent", "MF / SIP", "Loan / EMI", "Subscription", "Utilities", "Other"];
 
-const TRANSACTION_CATEGORIES = [
-  "Food & Tea",
-  "Food & Dining",
-  "Groceries",
-  "Travel",
-  "Bills & Utilities",
-  "Rent",
-  "Shopping",
-  "Health",
-  "MF / SIP",
-  "Loan / EMI",
-  "Salary",
-  "Other",
-];
+const EXPENSE_CATEGORIES = ["Food & Drinks","Groceries","Transport & Fuel","Shopping","Rent & Housing","Bills & Utilities","Health & Fitness","Entertainment","Education","Subscriptions","Loan & EMI","Investments","Other Expenses"];
+const INCOME_CATEGORIES = ["Salary","Freelance","Interest","Dividends","Refunds","Gifts","Other Income"];
 
 const CATEGORY_COLORS: Record<string, string> = {
   "Food & Tea": "bg-amber-400/15 text-amber-300",
@@ -222,7 +210,7 @@ export default function FinancePage() {
   const [recDueDay, setRecDueDay] = useState("1");
 
   const [txType, setTxType] = useState<Exclude<TransactionItem["type"], "transfer">>("expense");
-  const [txCategory, setTxCategory] = useState("Food & Tea");
+  const [txCategory, setTxCategory] = useState("Food & Drinks");
   const [txAmount, setTxAmount] = useState("");
   const [txSource, setTxSource] = useState("");
   const [txDescription, setTxDescription] = useState("");
@@ -255,14 +243,14 @@ export default function FinancePage() {
   const [showPresetForm, setShowPresetForm] = useState(false);
   const [presetLabel, setPresetLabel] = useState("");
   const [presetType, setPresetType] = useState<Exclude<TransactionItem["type"], "transfer">>("expense");
-  const [presetCategory, setPresetCategory] = useState("Food & Tea");
+  const [presetCategory, setPresetCategory] = useState("Food & Drinks");
   const [presetAmount, setPresetAmount] = useState("");
   const [presetSource, setPresetSource] = useState("");
   const [lastLogged, setLastLogged] = useState<string | null>(null);
 
   const fmt = (value: number) =>
     hideSensitive
-      ? "••••••"
+      ? "₹ ———"
       : `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const bankTotal = accounts.filter((a) => a.type === "bank").reduce((s, a) => s + a.balance, 0);
@@ -311,6 +299,13 @@ export default function FinancePage() {
     setEditing({section,id:item.id,value:String(item.balance)});
     fetch("/api/finance?history="+encodeURIComponent(item.id)+"&accountKind="+(section==="accounts"?"account":"cash"),{credentials:"include"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(setDetails).catch(()=>setError("Could not load account history."));
   }
+  function categoriesFor(type:string) {
+    return [...new Set([...(type==="income"?INCOME_CATEGORIES:EXPENSE_CATEGORIES),...transactions.filter(t=>t.type===type).map(t=>t.category),...presets.filter(p=>p.type===type).map(p=>p.category)].filter(Boolean))];
+  }
+  function chooseCategory(value:string, setter:(v:string)=>void) {
+    if(value==="__custom__") {const name=window.prompt("New category name")?.trim();if(name&&name.length<=80)setter(name);}
+    else setter(value);
+  }
   const [catchups, setCatchups] = useState<{type:string;amount:number;category:string;note:string}[]>([]);
   const [reconcileBusy,setReconcileBusy] = useState(false);
   const [catchAmount,setCatchAmount] = useState("");
@@ -323,10 +318,10 @@ export default function FinancePage() {
   <span>Recorded ₹{selectedBalance.toFixed(2)} · Difference ₹{difference.toFixed(2)}</span>
   <progress className="w-full" max={1} value={difference===0?1:Math.max(0,1-Math.abs(difference)/Math.max(0.01,Math.abs(Number(editing.value)-selectedBalance)))}/>
   <details><summary>Account history</summary>{details?.history.map(h=><p key={h.id}>{new Date(h.reconciled_at).toLocaleDateString()} · ₹{h.actual_balance} · Adjustment ₹{h.adjustment}</p>)}{details?.activity.map(t=><p key={t.id}>{t.description||t.category} · {t.type} ₹{t.amount}</p>)}</details>
-  <Select value={catchType} onChange={e=>setCatchType(e.target.value)}><option value="expense">Expense</option><option value="income">Income</option></Select>
+  <Select value={catchType} onChange={e=>{setCatchType(e.target.value);setCatchCategory(categoriesFor(e.target.value)[0]);}}><option value="expense">Expense</option><option value="income">Income</option></Select>
   <Input type="number" step="0.01" placeholder="Forgotten amount" value={catchAmount} onChange={e=>setCatchAmount(e.target.value)}/>
-  <Input placeholder="Category" value={catchCategory} onChange={e=>setCatchCategory(e.target.value)}/>
-  <Input placeholder="Note" value={catchNote} onChange={e=>{const n=e.target.value;setCatchNote(n);if(/tea|coffee|food|dinner|lunch/i.test(n))setCatchCategory("Food & Dining");else if(/fuel|bus|train|cab/i.test(n))setCatchCategory("Travel");else if(/salary/i.test(n))setCatchCategory("Salary");else if(/grocery|milk/i.test(n))setCatchCategory("Groceries");}}/>
+  <Select value={catchCategory} onChange={e=>chooseCategory(e.target.value,setCatchCategory)}>{[...new Set([...categoriesFor(catchType),catchCategory]),"__custom__"].map(c=><option key={c} value={c}>{c==="__custom__"?"+ Custom category":c}</option>)}</Select>
+  <Input placeholder="Note" value={catchNote} onChange={e=>{const n=e.target.value;setCatchNote(n);if(/tea|coffee|food|dinner|lunch/i.test(n))setCatchCategory("Food & Drinks");else if(/fuel|bus|train|cab/i.test(n))setCatchCategory("Transport & Fuel");else if(/salary/i.test(n))setCatchCategory("Salary");else if(/grocery|milk/i.test(n))setCatchCategory("Groceries");}}/>
   <Button size="sm" disabled={reconcileBusy} onClick={()=>{if(Number(catchAmount)>0){setCatchups([...catchups,{type:catchType,amount:Number(catchAmount),category:catchCategory,note:catchNote}]);setCatchAmount("");setCatchNote("");}}}>Add forgotten transaction</Button>
   {catchups.map((e,i)=><div key={i}>{e.type} ₹{e.amount} {e.note} <button onClick={()=>setCatchups(catchups.filter((_,j)=>i!==j))}>Remove</button></div>)}
 </div>) : null;
@@ -545,7 +540,7 @@ export default function FinancePage() {
     const optimistic: TransactionItem = { id: tempId, type: txType, category: txCategory, amount, source: activeTxSource, description: payload.description };
 
     setTransactions((prev) => [optimistic, ...prev]);
-    setTxCategory("Food & Tea");
+    setTxCategory(categoriesFor(txType)[0]);
     setTxAmount("");
     setTxDescription("");
     setOpenForm("none");
@@ -634,7 +629,7 @@ export default function FinancePage() {
     const created: TransactionPreset = await res.json();
     setPresets((prev) => [...prev, created]);
     setPresetLabel("");
-    setPresetCategory("Food & Tea");
+    setPresetCategory(categoriesFor(presetType)[0]);
     setPresetAmount("");
     setShowPresetForm(false);
   }
@@ -957,7 +952,7 @@ export default function FinancePage() {
                   <Input value={recName} onChange={(e) => setRecName(e.target.value)} placeholder="e.g., Rent, SIP, Loan" required />
                   <Select value={recCategory} onChange={(e) => setRecCategory(e.target.value)}>
                     {RECURRING_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                      <option key={c} value={c}>{c==="__custom__"?"+ Custom category":c}</option>
                     ))}
                   </Select>
                   <Input type="number" min="0.01" step="0.01" value={recAmount} onChange={(e) => setRecAmount(e.target.value)} placeholder="Amount / month (₹)" required />
@@ -1027,7 +1022,7 @@ export default function FinancePage() {
                     onClick={() => logPreset(preset)}
                     className="cursor-pointer px-2.5 py-1 text-xs font-medium transition-colors hover:bg-accent"
                   >
-                    {preset.label} · {hideSensitive ? "•••" : `₹${preset.amount}`}
+                    {preset.label} · {hideSensitive ? "₹ ———" : `₹${preset.amount}`}
                   </button>
                   <button
                     type="button"
@@ -1052,7 +1047,7 @@ export default function FinancePage() {
                 <form onSubmit={handleAddPreset} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   <Input value={presetLabel} onChange={(e) => setPresetLabel(e.target.value)} placeholder="Label (e.g., Tea)" required />
                   <Input type="number" min="0.01" step="0.01" value={presetAmount} onChange={(e) => setPresetAmount(e.target.value)} placeholder="Amount (₹)" required />
-                  <Select value={presetType} onChange={(e) => setPresetType(e.target.value as Exclude<TransactionItem["type"], "transfer">)}>
+                  <Select value={presetType} onChange={(e) => {const type=e.target.value as Exclude<TransactionItem["type"], "transfer">;setPresetType(type);setPresetCategory(categoriesFor(type)[0]);}}>
                     <option value="expense">Expense</option>
                     <option value="income">Income</option>
                   </Select>
@@ -1068,9 +1063,9 @@ export default function FinancePage() {
                       ))
                     )}
                   </Select>
-                  <Select value={presetCategory} onChange={(e) => setPresetCategory(e.target.value)}>
-                    {TRANSACTION_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                  <Select value={presetCategory} onChange={(e) => chooseCategory(e.target.value,setPresetCategory)}>
+                    {[...new Set([...categoriesFor(presetType),presetCategory]),"__custom__"].map((c) => (
+                      <option key={c} value={c}>{c==="__custom__"?"+ Custom category":c}</option>
                     ))}
                   </Select>
                   <div className="sm:col-span-2 lg:col-span-5"><Button type="submit" size="sm">Save Preset</Button></div>
@@ -1100,7 +1095,7 @@ export default function FinancePage() {
             <Card>
               <CardContent className="pt-5">
                 <form onSubmit={handleAddTransaction} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  <Select value={txType} onChange={(e) => setTxType(e.target.value as Exclude<TransactionItem["type"], "transfer">)}>
+                  <Select value={txType} onChange={(e) => {const type=e.target.value as Exclude<TransactionItem["type"], "transfer">;setTxType(type);setTxCategory(categoriesFor(type)[0]);}}>
                     <option value="income">Income</option>
                     <option value="expense">Expense</option>
                   </Select>
@@ -1113,9 +1108,9 @@ export default function FinancePage() {
                       ))
                     )}
                   </Select>
-                  <Select value={txCategory} onChange={(e) => setTxCategory(e.target.value)}>
-                    {TRANSACTION_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                  <Select value={txCategory} onChange={(e) => chooseCategory(e.target.value,setTxCategory)}>
+                    {[...new Set([...categoriesFor(txType),txCategory]),"__custom__"].map((c) => (
+                      <option key={c} value={c}>{c==="__custom__"?"+ Custom category":c}</option>
                     ))}
                   </Select>
                   <Input type="number" min="0.01" step="0.01" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} placeholder="Amount (₹)" autoFocus required />
@@ -1142,7 +1137,7 @@ export default function FinancePage() {
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                       <span className={cn("text-sm font-semibold tabular-nums", tx.type === "transfer" ? "text-muted-foreground" : tx.type === "income" ? "text-emerald-400" : "text-red-400")}>
-                        {hideSensitive ? "••••••" : `${tx.type === "transfer" ? "↔ " : tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
+                        {hideSensitive ? "₹ ———" : `${tx.type === "transfer" ? "↔ " : tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
                       </span>
                       <Button variant="outline" size="sm" onClick={() => deleteItem("transaction", tx.id)}>Delete</Button>
                     </div>
