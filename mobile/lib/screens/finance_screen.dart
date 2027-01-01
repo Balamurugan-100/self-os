@@ -4,35 +4,23 @@ import '../api/api_client.dart';
 import '../theme.dart';
 
 const _recurringCategories = ['Rent', 'MF / SIP', 'Loan / EMI', 'Subscription', 'Utilities', 'Other'];
-const _txCategories = [
-  'Food & Tea',
-  'Food & Dining',
-  'Groceries',
-  'Travel',
-  'Bills & Utilities',
-  'Rent',
-  'Shopping',
-  'Health',
-  'MF / SIP',
-  'Loan / EMI',
-  'Salary',
-  'Other',
-];
+const _expenseCategories = ["Food & Drinks","Groceries","Transport & Fuel","Shopping","Rent & Housing","Bills & Utilities","Health & Fitness","Entertainment","Education","Subscriptions","Loan & EMI","Investments","Other Expenses"];
+const _incomeCategories = ["Salary","Freelance","Interest","Dividends","Refunds","Gifts","Other Income"];
 
 
 IconData _categoryIcon(String category) => switch (category) {
   'Food & Tea' => Icons.coffee_outlined,
-  'Food & Dining' => Icons.restaurant_outlined,
+  'Food & Dining' || 'Food & Drinks' => Icons.restaurant_outlined,
   'Groceries' => Icons.shopping_basket_outlined,
-  'Travel' => Icons.directions_bus_outlined,
+  'Travel' || 'Transport & Fuel' => Icons.directions_bus_outlined,
   'Bills & Utilities' || 'Utilities' => Icons.bolt_outlined,
-  'Rent' => Icons.home_outlined,
+  'Rent' || 'Rent & Housing' => Icons.home_outlined,
   'Shopping' => Icons.shopping_bag_outlined,
-  'Health' => Icons.favorite_border,
-  'MF / SIP' => Icons.trending_up,
-  'Loan / EMI' => Icons.account_balance_outlined,
+  'Health' || 'Health & Fitness' => Icons.favorite_border,
+  'MF / SIP' || 'Investments' => Icons.trending_up,
+  'Loan / EMI' || 'Loan & EMI' => Icons.account_balance_outlined,
   'Salary' => Icons.payments_outlined,
-  'Subscription' => Icons.subscriptions_outlined,
+  'Subscription' || 'Subscriptions' => Icons.subscriptions_outlined,
   _ => Icons.category_outlined,
 };
 
@@ -96,6 +84,19 @@ class _CategoryPickerState extends State<_CategoryPicker> {
             const SizedBox(height: 8),
             TextField(onChanged: (v) => setState(() => query = v), decoration: const InputDecoration(hintText: 'Search categories', prefixIcon: Icon(Icons.search))),
           ])),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: TextButton.icon(
+            icon: const Icon(Icons.add),
+            label: Text(query.trim().isEmpty ? 'Create custom category' : 'Create “${query.trim()}”'),
+            onPressed: () async {
+              String name = query.trim();
+              final result = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+                title: const Text('New category'),
+                content: TextFormField(initialValue: name, autofocus: true, maxLength: 80, onChanged: (v) => name = v, decoration: const InputDecoration(labelText: 'Category name')),
+                actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')), FilledButton(onPressed: () {if (name.trim().isNotEmpty && name.trim().length <= 80) {Navigator.pop(ctx, name.trim());}}, child: const Text('Create'))],
+              ));
+              if (context.mounted && result != null) Navigator.pop(context, result);
+            },
+          )),
           Expanded(child: filtered.isEmpty
             ? const Center(child: Text('No matching categories'))
             : ListView.separated(
@@ -190,6 +191,12 @@ class _FinanceScreenState extends State<FinanceScreen> {
         ..._cards.map((c) => '${c['name']}'),
       ];
 
+  List<String> _categoriesFor(String type) => {
+    ...(type == 'income' ? _incomeCategories : _expenseCategories),
+    ..._transactions.where((t) => t['type'] == type).map((t) => '${t['category'] ?? ''}'),
+    ..._presets.where((t) => t['type'] == type).map((t) => '${t['category'] ?? ''}'),
+  }.where((c) => c.isNotEmpty).toList();
+
   Future<void> _deleteItem(String kind, String id) async {
     try {
       await widget.api.delete('/api/finance?kind=$kind&id=${Uri.encodeComponent(id)}');
@@ -237,7 +244,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
     final actual = TextEditingController(text: '${item['balance']}');
     final amount = TextEditingController();
     final note = TextEditingController();
-    final category = TextEditingController(text: 'Other');
+    final category = TextEditingController(text: 'Other Expenses');
     final entries = <Map<String,dynamic>>[];
     final expected = (item['balance'] as num).toDouble();
     final requestId = _reconcileRequestId();
@@ -265,10 +272,10 @@ class _FinanceScreenState extends State<FinanceScreen> {
               for(final t in (data['activity'] as List? ?? [])) ListTile(title:Text('${t['category']} · ₹${t['amount']}'),subtitle:Text('${t['type']} · ${t['description']}')),
             ]);
           }),
-          DropdownButton<String>(value:type, items: const [DropdownMenuItem(value:'expense',child:Text('Expense')),DropdownMenuItem(value:'income',child:Text('Income'))],onChanged:busy?null:(v)=>update(()=>type=v!)),
+          DropdownButton<String>(value:type, items: const [DropdownMenuItem(value:'expense',child:Text('Expense')),DropdownMenuItem(value:'income',child:Text('Income'))],onChanged:busy?null:(v)=>update((){type=v!;category.text=_categoriesFor(type).first;})),
           TextField(controller:amount,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Forgotten amount')),
-          _CategoryField(value: category.text, categories: _txCategories, onChanged: busy ? null : (v) => update(() => category.text = v)),
-          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note'),onChanged:(v){update(() {final n=v.toLowerCase();if(RegExp('tea|coffee|food|dinner|lunch').hasMatch(n)) {category.text='Food & Dining';} else if(RegExp('fuel|bus|train|cab').hasMatch(n)) {category.text='Travel';} else if(n.contains('salary')) {category.text='Salary';} else if(RegExp('grocery|milk').hasMatch(n)) {category.text='Groceries';}});}),
+          _CategoryField(value: category.text, categories: _categoriesFor(type), onChanged: busy ? null : (v) => update(() => category.text = v)),
+          TextField(controller:note,enabled:!busy,decoration:const InputDecoration(labelText:'Note'),onChanged:(v){update(() {final n=v.toLowerCase();if(RegExp('tea|coffee|food|dinner|lunch').hasMatch(n)) {category.text='Food & Drinks';} else if(RegExp('fuel|bus|train|cab').hasMatch(n)) {category.text='Transport & Fuel';} else if(n.contains('salary')) {category.text='Salary';} else if(RegExp('grocery|milk').hasMatch(n)) {category.text='Groceries';}});}),
           TextButton(onPressed:busy?null:(){final a=double.tryParse(amount.text);if(a!=null&&a.isFinite&&a>0)update((){entries.add({'type':type,'amount':a,'category':category.text,'note':note.text});amount.clear();note.clear();});},child:const Text('Add forgotten transaction')),
           for(int i=0;i<entries.length;i++) ListTile(title:Text('${entries[i]['type']} ₹${entries[i]['amount']}'),subtitle:Text('${entries[i]['note']}'),trailing:IconButton(onPressed:busy?null:()=>update(()=>entries.removeAt(i)),icon:const Icon(Icons.close))),
           if(error!=null) Text(error!),
@@ -467,7 +474,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
     final labelCtrl = TextEditingController();
     final amtCtrl = TextEditingController();
     String type = 'expense';
-    String cat = 'Food & Tea';
+    String cat = 'Food & Drinks';
     String source = sources.isNotEmpty ? sources.first : '';
     String? from;
     String? to;
@@ -481,7 +488,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(isPreset ? 'Save preset' : 'New transaction', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             const SizedBox(height: 14),
-            ObsidianTabs(items: [('expense', 'Expense'), ('income', 'Income'), if (!isPreset) ('transfer', 'Transfer')], selected: type, onSelected: (v) { if (!saving) setSheet(() { type = v; error = null; }); }),
+            ObsidianTabs(items: [('expense', 'Expense'), ('income', 'Income'), if (!isPreset) ('transfer', 'Transfer')], selected: type, onSelected: (v) { if (!saving) setSheet(() { type = v; if (v != 'transfer') {cat = _categoriesFor(v).first;} error = null; }); }),
             const SizedBox(height: 14),
             TextField(controller: amtCtrl, autofocus: true, enabled: !saving, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(hintText: 'Amount (₹)')),
             const SizedBox(height: 12),
@@ -493,7 +500,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(key: ValueKey(from), initialValue: to, decoration: const InputDecoration(labelText: 'To account'), isExpanded: true, items: transferSources.entries.where((e) => e.key != from).map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: saving ? null : (v) => setSheet(() => to = v)),
             ] else ...[
-              _CategoryField(value: cat, categories: _txCategories, onChanged: saving ? null : (v) => setSheet(() => cat = v)),
+              _CategoryField(value: cat, categories: _categoriesFor(type), onChanged: saving ? null : (v) => setSheet(() => cat = v)),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(initialValue: source, decoration: const InputDecoration(labelText: 'Source'), isExpanded: true, items: sources.isEmpty ? const [DropdownMenuItem(value: '', child: Text('Unassigned'))] : sources.toSet().map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(), onChanged: saving ? null : (v) => setSheet(() => source = v ?? '')),
             ],
