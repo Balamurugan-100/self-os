@@ -290,125 +290,75 @@ class _FinanceScreenState extends State<FinanceScreen> {
     );
   }
 
-  Future<void> _showTransferSheet() async {
-    final sources = <String, String>{
+  Future<void> _showAddTxSheet({bool isPreset = false}) async {
+    final sources = _allSources;
+    final transferSources = <String, String>{
       for (final a in _accounts) 'account:${a['id']}': '${a['name']}',
       for (final a in _cash) 'cash:${a['id']}': '${a['name']}',
     };
-    if (sources.length < 2) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add at least two accounts first.')));
-      return;
-    }
-    String from = sources.keys.first;
-    String to = sources.keys.last;
-    String amount = '';
-    String note = '';
-    bool saving = false;
-    await showModalBottomSheet<void>(
-      context: context, isScrollControlled: true, showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) => SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Transfer between accounts', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-          DropdownButtonFormField<String>(initialValue: from, decoration: const InputDecoration(labelText: 'From'), items: sources.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: saving ? null : (v) => setSheet(() => from = v ?? from)),
-          DropdownButtonFormField<String>(initialValue: to, decoration: const InputDecoration(labelText: 'To'), items: sources.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: saving ? null : (v) => setSheet(() => to = v ?? to)),
-          TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (₹)'), onChanged: (v) => amount = v),
-          TextField(decoration: const InputDecoration(labelText: 'Note (optional)'), onChanged: (v) => note = v),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: saving ? null : () async {
-            final value = double.tryParse(amount);
-            if (from == to || value == null || !value.isFinite || value <= 0) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose different accounts and a positive amount.')));
-              return;
-            }
-            setSheet(() => saving = true);
-            try {
-              await widget.api.post('/api/finance', {'kind': 'transfer', 'from': from, 'to': to, 'amount': value, 'description': note});
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) await _load();
-            } catch (e) {
-              if (ctx.mounted) setSheet(() => saving = false);
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-            }
-          }, child: const Text('Save Transfer')),
-        ]),
-      )),
-    );
-  }
-
-  Future<void> _showAddTxSheet({bool isPreset = false}) async {
-    final sources = _allSources;
     final labelCtrl = TextEditingController();
     final amtCtrl = TextEditingController();
     String type = 'expense';
     String cat = 'Food & Tea';
     String source = sources.isNotEmpty ? sources.first : '';
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
+    String? from;
+    String? to;
+    bool saving = false;
+    String? error;
+    try {
+      await showModalBottomSheet<void>(
+        context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) => SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(isPreset ? 'Save preset' : 'New transaction', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 14),
-              ObsidianTabs(
-                items: const [('expense', 'Expense'), ('income', 'Income')],
-                selected: type,
-                onSelected: (v) => setSheet(() => type = v),
-              ),
-              const SizedBox(height: 14),
-              TextField(controller: amtCtrl, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(hintText: 'Amount (₹)')),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(isPreset ? 'Save preset' : 'New transaction', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 14),
+            ObsidianTabs(items: [('expense', 'Expense'), ('income', 'Income'), if (!isPreset) ('transfer', 'Transfer')], selected: type, onSelected: (v) { if (!saving) setSheet(() { type = v; error = null; }); }),
+            const SizedBox(height: 14),
+            TextField(controller: amtCtrl, autofocus: true, enabled: !saving, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(hintText: 'Amount (₹)')),
+            const SizedBox(height: 12),
+            TextField(controller: labelCtrl, enabled: !saving, decoration: InputDecoration(hintText: isPreset ? 'Label (e.g., Tea)' : 'Note (optional)')),
+            const SizedBox(height: 12),
+            if (type == 'transfer') ...[
+              if (transferSources.length < 2) const Text('Add at least two accounts or cash wallets first.'),
+              DropdownButtonFormField<String>(initialValue: from, decoration: const InputDecoration(labelText: 'From account'), isExpanded: true, items: transferSources.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: saving ? null : (v) => setSheet(() { from = v; if (to == v) to = null; })),
               const SizedBox(height: 12),
-              TextField(controller: labelCtrl, decoration: InputDecoration(hintText: isPreset ? 'Label (e.g., Tea)' : 'Note (optional)')),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: cat,
-                      decoration: const InputDecoration(labelText: 'Category'),
-                      items: _txCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                      onChanged: (v) => setSheet(() => cat = v ?? 'Food & Tea'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: source,
-                      decoration: const InputDecoration(labelText: 'Source'),
-                      items: sources.isEmpty
-                          ? const [DropdownMenuItem(value: '', child: Text('Unassigned'))]
-                          : sources.map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
-                      onChanged: (v) => setSheet(() => source = v ?? ''),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () async {
-                  final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-                  final label = labelCtrl.text.trim();
-                  if (amt <= 0 || (isPreset && label.isEmpty)) return;
-                  Navigator.pop(ctx);
-                  await widget.api.post('/api/finance', isPreset
-                      ? {'kind': 'preset', 'label': label, 'type': type, 'category': cat, 'amount': amt, 'source': source}
-                      : {'kind': 'transaction', 'type': type, 'category': cat, 'amount': amt, 'source': source, 'description': label});
-                  await _load();
-                },
-                child: Text(isPreset ? 'Save preset' : 'Save'),
-              ),
+              DropdownButtonFormField<String>(key: ValueKey(from), initialValue: to, decoration: const InputDecoration(labelText: 'To account'), isExpanded: true, items: transferSources.entries.where((e) => e.key != from).map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: saving ? null : (v) => setSheet(() => to = v)),
+            ] else ...[
+              Row(children: [
+                Expanded(child: DropdownButtonFormField<String>(initialValue: cat, decoration: const InputDecoration(labelText: 'Category'), isExpanded: true, items: _txCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(), onChanged: saving ? null : (v) => setSheet(() => cat = v ?? cat))),
+                const SizedBox(width: 10),
+                Expanded(child: DropdownButtonFormField<String>(initialValue: source, decoration: const InputDecoration(labelText: 'Source'), isExpanded: true, items: sources.isEmpty ? const [DropdownMenuItem(value: '', child: Text('Unassigned'))] : sources.toSet().map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(), onChanged: saving ? null : (v) => setSheet(() => source = v ?? ''))),
+              ]),
             ],
-          ),
-        ),
-      ),
-    );
+            if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error))),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: saving ? null : () async {
+              final amt = double.tryParse(amtCtrl.text.trim());
+              final label = labelCtrl.text.trim();
+              if (amt == null || !amt.isFinite || amt <= 0 || (isPreset && label.isEmpty) || (type == 'transfer' && (from == null || to == null || from == to))) {
+                setSheet(() => error = 'Enter a valid amount and required details.');
+                return;
+              }
+              setSheet(() { saving = true; error = null; });
+              try {
+                await widget.api.post('/api/finance', type == 'transfer'
+                    ? {'kind': 'transfer', 'from': from, 'to': to, 'amount': amt, 'description': label}
+                    : isPreset ? {'kind': 'preset', 'label': label, 'type': type, 'category': cat, 'amount': amt, 'source': source}
+                    : {'kind': 'transaction', 'type': type, 'category': cat, 'amount': amt, 'source': source, 'description': label});
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) await _load();
+              } catch (e) {
+                if (ctx.mounted) setSheet(() { saving = false; error = e.toString(); });
+              }
+            }, child: Text(saving ? 'Saving…' : type == 'transfer' ? 'Save Transfer' : isPreset ? 'Save preset' : 'Save')),
+          ]),
+        )),
+      );
+    } finally {
+      labelCtrl.dispose();
+      amtCtrl.dispose();
+    }
   }
 
   @override
@@ -613,7 +563,6 @@ class _FinanceScreenState extends State<FinanceScreen> {
                           ),
                           const SizedBox(height: 18),
                         ],
-                        OutlinedButton(onPressed: _showTransferSheet, child: const Text('+ Transfer')),
                         SectionLabel(label: 'Transactions', actionLabel: '+ Add', onAction: () => _showAddTxSheet()),
                         if (_transactions.isEmpty)
                           const ObsidianEmpty(icon: Icons.receipt_long_outlined, title: 'No activity yet', subtitle: 'Add a transaction or tap a 1-click preset.')
