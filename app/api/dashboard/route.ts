@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { getSessionUser } from "@/lib/session";
+import { buildIntelligenceReport } from "@/lib/intelligence";
 
 const FOCUS_TARGET_MINUTES = 120;
 
@@ -52,6 +53,7 @@ export async function GET(request: NextRequest) {
 
   const weekStartKey = addDays(todayKey, -6);
   const streakLookbackKey = addDays(todayKey, -60);
+  const monthLookbackKey = addDays(todayKey, -31);
 
   const sql = getSql();
   const [
@@ -73,6 +75,9 @@ export async function GET(request: NextRequest) {
     todayFinanceRows,
     topCategoryRows,
     presetRows,
+    lastMonthExpenseRows,
+    dailyExpenseRows,
+    recent30TimeRows,
   ] = await Promise.all([
     sql`
       SELECT id, title, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
@@ -180,6 +185,29 @@ export async function GET(request: NextRequest) {
       WHERE user_id = ${user.id}
       ORDER BY created_at ASC
       LIMIT 8
+    `,
+    sql`
+      SELECT COALESCE(SUM(amount), 0) AS total
+      FROM finance
+      WHERE user_id = ${user.id}
+        AND type = 'expense'
+        AND date_trunc('month', date) = date_trunc('month', ${todayKey}::date - INTERVAL '1 month')
+    `,
+    sql`
+      SELECT TO_CHAR(date::date, 'YYYY-MM-DD') AS day, COALESCE(SUM(amount), 0) AS total
+      FROM finance
+      WHERE user_id = ${user.id}
+        AND type = 'expense'
+        AND date::date >= ${monthLookbackKey}::date
+        AND date::date <= ${todayKey}::date
+      GROUP BY date::date
+    `,
+    sql`
+      SELECT start_time, duration_minutes
+      FROM time_entries
+      WHERE user_id = ${user.id}
+        AND start_time::date >= ${monthLookbackKey}::date
+        AND start_time::date <= ${todayKey}::date
     `,
   ]);
 
@@ -393,7 +421,48 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  // Build intelligence report (pure statistical / classical ML, runs in <5ms)
+  const dailyFocusMinutes = new Map<string, number>();
+  const focusEntries = recent30TimeRows.map((row) => {
+    const startTime = row.start_time ? new Date(String(row.start_time)).toISOString() : "";
+    const durationMinutes = Number(row.duration_minutes ?? 0);
+    if (startTime && durationMinutes > 0) {
+      const dk = startTime.slice(0, 10);
+      dailyFocusMinutes.set(dk, (dailyFocusMinutes.get(dk) ?? 0) + durationMinutes);
+    }
+    return { startTime, durationMinutes };
+  });
+
+  const dailyHabitCounts = new Map<string, number>();
+  for (const row of recentHabitLogs) {
+    const dk = String(row.completed_date);
+    dailyHabitCounts.set(dk, (dailyHabitCounts.get(dk) ?? 0) + 1);
+  }
+
+  const intelligence = buildIntelligenceReport({
+    todayKey,
+    monthExpense,
+    monthIncome,
+    lastMonthExpense: Number(lastMonthExpenseRows[0]?.total ?? 0),
+    monthlyRecurring,
+    dailyExpenses: dailyExpenseRows.map((r) => ({ day: String(r.day), total: Number(r.total ?? 0) })),
+    focusEntries,
+    habits: habitsList.map((h) => ({
+      id: h.id,
+      name: h.name,
+      streak: h.streak,
+      doneToday: h.doneToday,
+      completedDates: habitDatesMap.get(h.id) ?? new Set<string>(),
+    })),
+    dailyFocusMinutes,
+    dailyHabitCounts,
+    overdueTasks: overdue.map((t) => ({ title: String(t.title) })),
+    upcomingRecurring: upcomingRecurring.map((r) => ({ name: r.name, amount: r.amount, daysUntil: r.daysUntil })),
+    todayFocusMinutes: todayMinutes,
+  });
+
   return NextResponse.json({
+    intelligence,
     summary: {
       dayScore,
       completedTasksToday,
