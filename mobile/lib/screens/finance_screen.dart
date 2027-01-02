@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../api/api_client.dart';
+import '../services/notification_service.dart';
 import '../theme.dart';
 
 const _recurringCategories = ['Rent', 'MF / SIP', 'Loan / EMI', 'Subscription', 'Utilities', 'Other'];
@@ -172,6 +173,9 @@ class _FinanceScreenState extends State<FinanceScreen> {
           _transactions = castList('transactions');
           _presets = castList('presets');
         });
+        final todayKey = toDateKey(DateTime.now());
+        final hasTxToday = _transactions.any((t) => '${t['date'] ?? ''}' == todayKey);
+        NotificationService.instance.syncDailyTransactionReminder(hasTransactionToday: hasTxToday);
       }
     } on UnauthorizedException {
       widget.onUnauthorized();

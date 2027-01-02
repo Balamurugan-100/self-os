@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
+import '../services/notification_service.dart';
 import '../state/active_focus.dart';
 import '../theme.dart';
 import 'reminders_screen.dart';
@@ -212,8 +213,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
       final today = toDateKey(DateTime.now());
       final res = await widget.api.get('/api/dashboard?today=$today');
       if (mounted) {
+        final next = Map<String, dynamic>.from(res as Map);
+        final fin = Map<String, dynamic>.from((next['finance'] ?? {}) as Map);
+        final hasTxToday = ((fin['todayExpense'] as num?) ?? 0) > 0 || ((fin['todayIncome'] as num?) ?? 0) > 0;
+        NotificationService.instance.syncDailyTransactionReminder(hasTransactionToday: hasTxToday);
         setState(() {
-          _data = Map<String, dynamic>.from(res as Map);
+          _data = next;
           _error = null;
         });
       }

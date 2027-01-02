@@ -11,12 +11,14 @@ import 'screens/learning_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/more_screen.dart';
 import 'screens/review_screen.dart';
+import 'services/notification_service.dart';
 import 'widgets/active_focus_banner.dart';
 import 'screens/tasks_screen.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService.instance.init();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,

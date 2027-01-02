@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
+import '../services/notification_service.dart';
 import '../theme.dart';
 
 const _mobileRemindersKey = 'selfos_custom_reminders_v1';
@@ -78,6 +79,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_mobileRemindersKey, jsonEncode(_custom));
     } catch (_) {}
+    await NotificationService.instance.syncCustomReminders(_custom);
   }
 
   Future<void> _showAddSheet() async {
@@ -169,7 +171,23 @@ class _RemindersScreenState extends State<RemindersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Reminders & Alerts')),
+      appBar: AppBar(
+        title: const Text('Reminders & Alerts'),
+        actions: [
+          IconButton(
+            tooltip: 'Send test notification',
+            onPressed: () async {
+              await NotificationService.instance.showTestNotification();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Test notification sent')),
+                );
+              }
+            },
+            icon: const Icon(Icons.notifications_active_outlined, size: 20, color: Obsidian.inkSecondary),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Add reminder',
         onPressed: _showAddSheet,
