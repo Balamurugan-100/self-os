@@ -24,6 +24,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { data: session, refetch } = authClient.useSession();
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -72,6 +74,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (pathname.startsWith("/login")) return;
 
     function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowPalette((v) => !v);
+        setPaletteQuery("");
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -83,6 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       if (e.key === "Escape") {
         setShowShortcuts(false);
+        setShowPalette(false);
         window.dispatchEvent(new CustomEvent("selfos:escape"));
         return;
       }
@@ -169,6 +178,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="hidden border-t border-border p-3 lg:block">
           <button
             type="button"
+            onClick={() => {
+              setShowPalette(true);
+              setPaletteQuery("");
+            }}
+            className="mb-1 flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
+          >
+            <span>Quick jump</span>
+            <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px]">⌘K</kbd>
+          </button>
+          <button
+            type="button"
             onClick={() => setShowShortcuts(true)}
             className="mb-2 flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
           >
@@ -234,9 +254,75 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">Esc</kbd>
               </div>
               <div className="flex items-center justify-between">
+                <span className="text-foreground/90">Quick jump palette</span>
+                <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">⌘K</kbd>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-foreground/90">Toggle this guide</span>
                 <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">?</kbd>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPalette && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-24 backdrop-blur-xs"
+          onClick={() => setShowPalette(false)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <input
+              autoFocus
+              value={paletteQuery}
+              onChange={(e) => setPaletteQuery(e.target.value)}
+              placeholder="Jump to a page or run an action…"
+              className="w-full border-b border-border bg-transparent px-4 py-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+            />
+            <div className="max-h-72 overflow-y-auto p-2">
+              {[
+                ...NAV_ITEMS.map((item) => ({
+                  id: item.href,
+                  label: `Go to ${item.label}`,
+                  hint: item.key,
+                  run: () => router.push(item.href),
+                })),
+                {
+                  id: "quick-task",
+                  label: "Quick capture a task on Today",
+                  hint: "N",
+                  run: () => {
+                    router.push("/dashboard");
+                    setTimeout(() => window.dispatchEvent(new CustomEvent("selfos:new")), 80);
+                  },
+                },
+                {
+                  id: "shortcuts",
+                  label: "Show keyboard shortcuts",
+                  hint: "?",
+                  run: () => setShowShortcuts(true),
+                },
+              ]
+                .filter((cmd) => cmd.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()))
+                .map((cmd) => (
+                  <button
+                    key={cmd.id}
+                    type="button"
+                    onClick={() => {
+                      setShowPalette(false);
+                      cmd.run();
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-foreground/90 hover:bg-secondary"
+                  >
+                    <span>{cmd.label}</span>
+                    <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      {cmd.hint}
+                    </kbd>
+                  </button>
+                ))}
             </div>
           </div>
         </div>

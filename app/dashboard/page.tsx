@@ -18,6 +18,43 @@ interface DashboardInsight {
   actionLabel: string;
 }
 
+interface FinancePreset {
+  id: string;
+  label: string;
+  type: string;
+  category: string;
+  amount: number;
+  source: string;
+}
+
+interface DailyCheckIn {
+  energy: number;
+  mood: string;
+  win: string;
+  tomorrow: string;
+}
+
+const MOODS = ["Sharp", "Calm", "Fired Up", "Tired", "Stressed"] as const;
+const CHECKIN_STORAGE_KEY = "selfos:checkins:v1";
+
+function readCheckIns(): Record<string, DailyCheckIn> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(CHECKIN_STORAGE_KEY) || "{}") as Record<string, DailyCheckIn>;
+  } catch {
+    return {};
+  }
+}
+
+function writeCheckIn(dateKey: string, entry: DailyCheckIn) {
+  if (typeof window === "undefined") return;
+  try {
+    const all = readCheckIns();
+    all[dateKey] = entry;
+    localStorage.setItem(CHECKIN_STORAGE_KEY, JSON.stringify(all));
+  } catch {}
+}
+
 interface DashboardData {
   summary?: {
     dayScore: number;
@@ -82,6 +119,7 @@ interface DashboardData {
       daysUntil: number;
     }[];
     topCategories?: { category: string; amount: number; pct: number }[];
+    presets?: FinancePreset[];
   };
 }
 
@@ -182,8 +220,110 @@ export default function Dashboard() {
   const [addingTask, setAddingTask] = useState(false);
   const [busyHabitId, setBusyHabitId] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [busyPresetId, setBusyPresetId] = useState<string | null>(null);
+  const [loggingFocus, setLoggingFocus] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const [todayKey, setTodayKey] = useState("");
+  const [checkIns, setCheckIns] = useState<Record<string, DailyCheckIn>>({});
+  const [checkIn, setCheckIn] = useState<DailyCheckIn>({ energy: 0, mood: "", win: "", tomorrow: "" });
+
+  function getActiveTodayKey(): string {
+    return todayKey || toDateKey(new Date());
+  }
+
+  function flashToast(msg: string) {
+    setStatusToast(msg);
+    setTimeout(() => setStatusToast((cur) => (cur === msg ? null : cur)), 2200);
+  }
+
+  function updateCheckIn(patch: Partial<DailyCheckIn>) {
+    const key = getActiveTodayKey();
+    setCheckIn((prev) => {
+      const next = { ...prev, ...patch };
+      writeCheckIn(key, next);
+      setCheckIns((all) => ({ ...all, [key]: next }));
+      return next;
+    });
+  }
+
+  async function handleQuickFocusLog(minutes: number) {
+    if (loggingFocus !== null) return;
+    setLoggingFocus(minutes);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/time", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          title: `Focus block (${minutes}m)`,
+          category: "work",
+          durationMinutes: minutes,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not log focus block");
+      flashToast(`Logged +${minutes}m focus`);
+      await load(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to log focus");
+    } finally {
+      setLoggingFocus(null);
+    }
+  }
+
+  async function handleQuickPreset(preset: FinancePreset) {
+    if (busyPresetId) return;
+    setBusyPresetId(preset.id);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/finance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          kind: "transaction",
+          type: preset.type === "income" ? "income" : "expense",
+          category: preset.category,
+          amount: preset.amount,
+          source: preset.source,
+          description: preset.label,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not log preset");
+      flashToast(`Logged ${preset.label}`);
+      await load(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to log preset");
+    } finally {
+      setBusyPresetId(null);
+    }
+  }
+
+  async function handleCopySummary() {
+    if (!data) return;
+    const sum = data.summary ?? { dayScore: 0, completedTasksToday: 0, habitStreakDays: 0 };
+    const lines = [
+      `## SelfOS Daily Summary — ${getActiveTodayKey()}`,
+      `- **Day Score:** ${sum.dayScore}/100`,
+      `- **Tasks:** ${sum.completedTasksToday} done · ${data.tasks.dueTodayCount} due (${data.tasks.overdueCount} overdue)`,
+      `- **Focus:** ${formatMinutes(data.focus.todayMinutes)} today · ${formatMinutes(data.focus.weekMinutes)} last 7d`,
+      `- **Habits:** ${data.habits.doneToday}/${data.habits.total}${sum.habitStreakDays > 0 ? ` (${sum.habitStreakDays}d streak)` : ""}`,
+      ...(checkIn.mood || checkIn.energy ? [`- **Check-in:** ${checkIn.mood || "—"} · Energy ${checkIn.energy || "—"}/5`] : []),
+      ...(checkIn.win.trim() ? [`- **Win:** ${checkIn.win.trim()}`] : []),
+      ...(checkIn.tomorrow.trim() ? [`- **Tomorrow #1:** ${checkIn.tomorrow.trim()}`] : []),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2000);
+    } catch {
+      flashToast("Clipboard blocked");
+    }
+  }
 
   const load = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -211,6 +351,7 @@ export default function Dashboard() {
   useEffect(() => {
     let active = true;
     const today = toDateKey(new Date());
+    const stored = readCheckIns();
     fetch(`/api/dashboard?today=${today}`, { credentials: "include" })
       .then(async (res) => {
         if (res.status === 401) {
@@ -221,6 +362,9 @@ export default function Dashboard() {
         const next: DashboardData = await res.json();
         writeCache("dashboard", next);
         if (active) {
+          setTodayKey(today);
+          setCheckIns(stored);
+          if (stored[today]) setCheckIn(stored[today]);
           setData(next);
           setError(null);
         }
@@ -362,7 +506,16 @@ export default function Dashboard() {
   const insights = data.insights ?? [];
   const upcomingRecurring = data.finance.upcomingRecurring ?? [];
   const topCategories = data.finance.topCategories ?? [];
+  const financePresets = data.finance.presets ?? [];
   const recentSessions = data.focus.recentSessions ?? [];
+  const checkInHistory7 = todayKey
+    ? Array.from({ length: 7 }, (_, i) => {
+        const dt = new Date(`${todayKey}T00:00:00`);
+        dt.setDate(dt.getDate() - (6 - i));
+        const key = toDateKey(dt);
+        return { key, entry: checkIns[key] };
+      })
+    : [];
 
   return (
     <div className="space-y-6">
@@ -373,6 +526,14 @@ export default function Dashboard() {
           <h1 className="mt-0.5 text-2xl font-bold tracking-tight">{getGreeting()}</h1>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCopySummary}
+            className="gap-1.5"
+          >
+            {copiedSummary ? "Copied!" : "Copy summary"}
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -507,6 +668,11 @@ export default function Dashboard() {
       </form>
 
       {actionError && <p className="text-xs text-red-400">{actionError}</p>}
+      {statusToast && (
+        <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
+          {statusToast}
+        </p>
+      )}
 
       {/* Primary Action Grid */}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -646,6 +812,21 @@ export default function Dashboard() {
               </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
+              <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Quick log</span>
+              {[15, 25, 45, 60].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => handleQuickFocusLog(m)}
+                  disabled={loggingFocus !== null}
+                  className="cursor-pointer rounded-md border border-border bg-secondary/40 px-2.5 py-1 text-xs font-medium tabular-nums transition-colors hover:border-[#7b7bff]/60 hover:bg-[#7b7bff]/15 disabled:opacity-50"
+                >
+                  {loggingFocus === m ? "..." : `+${m}m`}
+                </button>
+              ))}
+            </div>
+
             {recentSessions.length > 0 && (
               <div className="space-y-1.5 border-t border-border pt-3">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Recent Sessions</p>
@@ -704,6 +885,28 @@ export default function Dashboard() {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {financePresets.length > 0 && (
+              <div className="space-y-2 border-t border-border pt-3">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">1-Tap Quick Log</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {financePresets.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleQuickPreset(p)}
+                      disabled={busyPresetId !== null}
+                      className="cursor-pointer rounded-md border border-border bg-secondary/40 px-2.5 py-1 text-xs transition-colors hover:border-emerald-400/50 hover:bg-emerald-400/10 disabled:opacity-50"
+                    >
+                      <span className="font-medium">{p.label}</span>
+                      <span className="ml-1.5 tabular-nums text-muted-foreground">
+                        {hideFinance ? "••" : `₹${p.amount}`}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -783,6 +986,99 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Daily Check-In & Wind-Down */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div>
+            <CardTitle>Daily Check-In</CardTitle>
+            <p className="mt-0.5 text-xs text-muted-foreground">Saved privately on this device · zero friction</p>
+          </div>
+          <div className="flex items-center gap-1" title="7-day energy trend">
+            {checkInHistory7.map(({ key, entry }) => {
+              const e = entry?.energy ?? 0;
+              return (
+                <span
+                  key={key}
+                  className={cn(
+                    "h-2.5 w-2.5 rounded-full",
+                    e >= 4 ? "bg-emerald-400" : e === 3 ? "bg-[#7b7bff]" : e > 0 ? "bg-amber-400" : "bg-secondary"
+                  )}
+                  title={`${key}: ${e > 0 ? `Energy ${e}/5` : "No check-in"}`}
+                />
+              );
+            })}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-1.5">
+              <span className="mr-1 text-xs font-medium text-muted-foreground">Energy</span>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => updateCheckIn({ energy: n })}
+                  className={cn(
+                    "h-7 w-7 cursor-pointer rounded-md border text-xs font-semibold tabular-nums transition-colors",
+                    checkIn.energy === n
+                      ? "border-[#7b7bff] bg-[#7b7bff]/20 text-foreground"
+                      : "border-border bg-secondary/30 text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs font-medium text-muted-foreground">Mood</span>
+              {MOODS.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => updateCheckIn({ mood: checkIn.mood === m ? "" : m })}
+                  className={cn(
+                    "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                    checkIn.mood === m
+                      ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-300"
+                      : "border-border text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              value={checkIn.win}
+              onChange={(e) => updateCheckIn({ win: e.target.value })}
+              placeholder="Today's #1 win or gratitude…"
+            />
+            <Input
+              value={checkIn.tomorrow}
+              onChange={(e) => updateCheckIn({ tomorrow: e.target.value })}
+              placeholder="Tomorrow's #1 priority…"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-3 border-t border-border pt-3 text-xs text-muted-foreground">
+            <span className={summary.completedTasksToday > 0 ? "text-emerald-400" : undefined}>
+              {summary.completedTasksToday > 0 ? "✓" : "○"} Tasks progressed
+            </span>
+            <span className={data.habits.doneToday > 0 ? "text-emerald-400" : undefined}>
+              {data.habits.doneToday > 0 ? "✓" : "○"} Habits checked
+            </span>
+            <span className={data.focus.todayMinutes >= 25 ? "text-emerald-400" : undefined}>
+              {data.focus.todayMinutes >= 25 ? "✓" : "○"} Focus logged
+            </span>
+            <span className={checkIn.win.trim() || checkIn.energy > 0 ? "text-emerald-400" : undefined}>
+              {checkIn.win.trim() || checkIn.energy > 0 ? "✓" : "○"} Daily check-in
+            </span>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
