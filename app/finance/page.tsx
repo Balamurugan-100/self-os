@@ -43,6 +43,7 @@ interface RecurringItem {
 }
 
 interface TransactionItem {
+  excludeFromStats?: boolean;
   id: string;
   type: "income" | "expense" | "transfer";
   category: string;
@@ -211,6 +212,7 @@ export default function FinancePage() {
   const [recDueDay, setRecDueDay] = useState("1");
 
   const [txType, setTxType] = useState<Exclude<TransactionItem["type"], "transfer">>("expense");
+  const [excludeFromStats,setExcludeFromStats] = useState(false);
   const [txCategory, setTxCategory] = useState("Food & Drinks");
   const [txAmount, setTxAmount] = useState("");
   const [txSource, setTxSource] = useState("");
@@ -524,6 +526,14 @@ export default function FinancePage() {
     };
   }, []);
 
+  async function toggleStats(tx: TransactionItem) {
+    try {
+      const res = await fetch("/api/finance", {method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind:"transaction",id:tx.id,excludeFromStats:!tx.excludeFromStats})});
+      if (!res.ok) throw Error();
+      const updated = await res.json();
+      setTransactions(prev=>prev.map(t=>t.id===tx.id?{...t,excludeFromStats:updated.excludeFromStats}:t));
+    } catch {setError("Could not update statistics preference.");}
+  }
   async function handleAddTransaction(e: FormEvent) {
     e.preventDefault();
     const amount = Number(txAmount);
@@ -536,14 +546,16 @@ export default function FinancePage() {
       amount,
       source: activeTxSource,
       description: txDescription.trim(),
+      excludeFromStats: txType === "expense" && excludeFromStats,
     };
     const tempId = makeTempId();
-    const optimistic: TransactionItem = { id: tempId, type: txType, category: txCategory, amount, source: activeTxSource, description: payload.description };
+    const optimistic: TransactionItem = { id: tempId, type: txType, category: txCategory, amount, source: activeTxSource, description: payload.description, excludeFromStats: payload.excludeFromStats };
 
     setTransactions((prev) => [optimistic, ...prev]);
     setTxCategory(categoriesFor(txType)[0]);
     setTxAmount("");
     setTxDescription("");
+    setExcludeFromStats(false);
     setOpenForm("none");
 
     try {
@@ -1134,6 +1146,7 @@ export default function FinancePage() {
                   </Select>
                   <Input type="number" min="0.01" step="0.01" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} placeholder="Amount (₹)" autoFocus required />
                   <Input value={txDescription} onChange={(e) => setTxDescription(e.target.value)} placeholder="Note (optional)" />
+                  {txType === "expense" && <label className="flex items-center gap-2 sm:col-span-2 lg:col-span-5 text-sm"><input type="checkbox" checked={excludeFromStats} onChange={e=>setExcludeFromStats(e.target.checked)}/> Exclude from spending statistics</label>}
                   <div className="sm:col-span-2 lg:col-span-5"><Button type="submit" size="sm">Save Transaction</Button></div>
                 </form>
               </CardContent>
@@ -1158,6 +1171,7 @@ export default function FinancePage() {
                       <span className={cn("text-sm font-semibold tabular-nums", tx.type === "transfer" ? "text-muted-foreground" : tx.type === "income" ? "text-emerald-400" : "text-red-400")}>
                         {hideSensitive ? "₹ ———" : `${tx.type === "transfer" ? "↔ " : tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
                       </span>
+                      {tx.type === "expense" && <Button variant="outline" size="sm" onClick={()=>toggleStats(tx)}>{tx.excludeFromStats ? "Include in stats" : "Exclude from stats"}</Button>}
                       <Button variant="outline" size="sm" onClick={() => deleteItem("transaction", tx.id)}>Delete</Button>
                     </div>
                   </div>

@@ -481,6 +481,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
       for (final a in _accounts) 'account:${a['id']}': '${a['name']}',
       for (final a in _cash) 'cash:${a['id']}': '${a['name']}',
     };
+    bool excludeFromStats = false;
     final labelCtrl = TextEditingController();
     final amtCtrl = TextEditingController();
     String type = 'expense';
@@ -514,6 +515,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(initialValue: source, decoration: const InputDecoration(labelText: 'Source'), isExpanded: true, items: sources.isEmpty ? const [DropdownMenuItem(value: '', child: Text('Unassigned'))] : sources.toSet().map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(), onChanged: saving ? null : (v) => setSheet(() => source = v ?? '')),
             ],
+            if (!isPreset && type == 'expense') SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Exclude from spending statistics'), subtitle: const Text('Account balance is unchanged by this preference'), value: excludeFromStats, onChanged: saving ? null : (v) => setSheet(() => excludeFromStats = v)),
             if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error))),
             const SizedBox(height: 16),
             FilledButton(onPressed: saving ? null : () async {
@@ -528,7 +530,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                 await widget.api.post('/api/finance', type == 'transfer'
                     ? {'kind': 'transfer', 'from': from, 'to': to, 'amount': amt, 'description': label}
                     : isPreset ? {'kind': 'preset', 'label': label, 'type': type, 'category': cat, 'amount': amt, 'source': source}
-                    : {'kind': 'transaction', 'type': type, 'category': cat, 'amount': amt, 'source': source, 'description': label});
+                    : {'kind': 'transaction', 'type': type, 'category': cat, 'amount': amt, 'source': source, 'description': label, 'excludeFromStats': type == 'expense' && excludeFromStats});
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (mounted) await _load();
               } catch (e) {
@@ -781,6 +783,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                        _hideSensitive ? '₹ ———' : '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
                                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, fontFeatures: Obsidian.mono, color: isIn ? Obsidian.mint : Obsidian.ink),
                                     ),
+                                    if (!isIn && !isTransfer) IconButton(tooltip: tx['excludeFromStats'] == true ? 'Include in statistics' : 'Exclude from statistics', icon: Icon(tx['excludeFromStats'] == true ? Icons.visibility_off_outlined : Icons.bar_chart), onPressed: () async {try {await widget.api.patch('/api/finance', {'kind':'transaction','id':tx['id'],'excludeFromStats':tx['excludeFromStats'] != true}); if(mounted) await _load();} catch (_) {if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not update statistics preference')));}}),
                                     IconButton(
                                       visualDensity: VisualDensity.compact,
                                       icon: const Icon(Icons.close_rounded, size: 16, color: Obsidian.inkMuted),

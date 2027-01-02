@@ -158,7 +158,7 @@ export async function GET(request: NextRequest) {
     sql`
       SELECT
         COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
-        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
+        COALESCE(SUM(CASE WHEN type = 'expense' AND NOT exclude_from_stats THEN amount ELSE 0 END), 0) AS expense
       FROM finance
       WHERE user_id = ${user.id}
         AND date_trunc('month', date) = date_trunc('month', ${todayKey}::date)
@@ -166,7 +166,7 @@ export async function GET(request: NextRequest) {
     sql`
       SELECT
         COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
-        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
+        COALESCE(SUM(CASE WHEN type = 'expense' AND NOT exclude_from_stats THEN amount ELSE 0 END), 0) AS expense
       FROM finance
       WHERE user_id = ${user.id}
         AND date::date = ${todayKey}::date
@@ -175,7 +175,7 @@ export async function GET(request: NextRequest) {
       SELECT category, COALESCE(SUM(amount), 0) AS total
       FROM finance
       WHERE user_id = ${user.id}
-        AND type = 'expense'
+        AND type = 'expense' AND NOT exclude_from_stats
         AND date_trunc('month', date) = date_trunc('month', ${todayKey}::date)
       GROUP BY category
       ORDER BY total DESC
@@ -192,14 +192,14 @@ export async function GET(request: NextRequest) {
       SELECT COALESCE(SUM(amount), 0) AS total
       FROM finance
       WHERE user_id = ${user.id}
-        AND type = 'expense'
+        AND type = 'expense' AND NOT exclude_from_stats
         AND date_trunc('month', date) = date_trunc('month', ${todayKey}::date - INTERVAL '1 month')
     `,
     sql`
       SELECT TO_CHAR(date::date, 'YYYY-MM-DD') AS day, COALESCE(SUM(amount), 0) AS total
       FROM finance
       WHERE user_id = ${user.id}
-        AND type = 'expense'
+        AND type = 'expense' AND NOT exclude_from_stats
         AND date::date >= ${monthLookbackKey}::date
         AND date::date <= ${todayKey}::date
       GROUP BY date::date
@@ -220,7 +220,7 @@ export async function GET(request: NextRequest) {
       SELECT LOWER(category) AS cat, COALESCE(SUM(amount), 0) AS total
       FROM finance
       WHERE user_id = ${user.id}
-        AND type = 'expense'
+        AND type = 'expense' AND NOT exclude_from_stats
         AND date_trunc('month', date) = date_trunc('month', ${todayKey}::date)
       GROUP BY LOWER(category)
     `.catch(() => []),
