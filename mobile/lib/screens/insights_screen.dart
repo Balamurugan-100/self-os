@@ -30,6 +30,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
   bool _loading = true;
   bool _hideFinance = true;
   String? _error;
+  String? _busyHabitId;
+  String? _busyTaskId;
 
   @override
   void initState() {
@@ -43,22 +45,176 @@ class _InsightsScreenState extends State<InsightsScreen> {
     if (widget.active && !oldWidget.active) _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = _data == null;
-      _error = null;
-    });
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = _data == null;
+        _error = null;
+      });
+    }
     try {
       final today = toDateKey(DateTime.now());
       final res = await widget.api.get('/api/dashboard?today=$today');
-      if (mounted) setState(() => _data = Map<String, dynamic>.from(res as Map));
+      if (mounted) {
+        setState(() {
+          _data = Map<String, dynamic>.from(res as Map);
+          _error = null;
+        });
+      }
     } on UnauthorizedException {
       widget.onUnauthorized();
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && _data == null) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _completeTask(String id) async {
+    if (_busyTaskId != null) return;
+    setState(() => _busyTaskId = id);
+    try {
+      await widget.api.patch('/api/tasks/$id', {'completed': true});
+      await _load(silent: true);
+    } on UnauthorizedException {
+      widget.onUnauthorized();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not complete task: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyTaskId = null);
+    }
+  }
+
+  Future<void> _toggleHabit(String id) async {
+    if (_busyHabitId != null) return;
+    setState(() => _busyHabitId = id);
+    try {
+      await widget.api.post('/api/habits/$id/toggle', {'date': toDateKey(DateTime.now())});
+      await _load(silent: true);
+    } on UnauthorizedException {
+      widget.onUnauthorized();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not toggle habit: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyHabitId = null);
+    }
+  }
+
+  void _navigateForHref(String href) {
+    switch (href) {
+      case '/tasks':
+        widget.onJumpTab(1);
+        break;
+      case '/habits':
+        widget.onJumpTab(2);
+        break;
+      case '/finance':
+        widget.onJumpTab(3);
+        break;
+      case '/goals':
+        widget.onOpenGoals();
+        break;
+      case '/learning':
+        widget.onOpenLearning();
+        break;
+      default:
+        break;
+    }
+  }
+
+  Future<void> _showQuickAddSheet() async {
+    final controller = TextEditingController();
+    String priority = 'medium';
+    bool saving = false;
+
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Obsidian.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Quick Task for Today',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(hintText: 'What needs to get done?'),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: ['low', 'medium', 'high', 'urgent'].map((p) {
+                  final selected = priority == p;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(p, style: const TextStyle(fontSize: 12)),
+                      selected: selected,
+                      onSelected: (_) => setSheetState(() => priority = p),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final title = controller.text.trim();
+                          if (title.isEmpty) return;
+                          setSheetState(() => saving = true);
+                          try {
+                            await widget.api.post('/api/tasks', {
+                              'title': title,
+                              'priority': priority,
+                              'due': toDateKey(DateTime.now()),
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx, true);
+                          } on UnauthorizedException {
+                            if (ctx.mounted) Navigator.pop(ctx, false);
+                            widget.onUnauthorized();
+                          } catch (_) {
+                            setSheetState(() => saving = false);
+                          }
+                        },
+                  child: Text(saving ? 'Adding...' : 'Add to Today'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    controller.dispose();
+    if (created == true) _load(silent: true);
   }
 
   @override
@@ -77,7 +233,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 color: Obsidian.inkMuted,
               ),
             ),
-            const Text('Today'),
+            Text(_greeting()),
           ],
         ),
         toolbarHeight: 64,
@@ -98,6 +254,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
           ),
           const SizedBox(width: 4),
         ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'Quick add task',
+        onPressed: _showQuickAddSheet,
+        child: const Icon(Icons.add_rounded),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Obsidian.inkSecondary))
@@ -120,6 +281,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
 
   Widget _buildBody() {
     final data = _data ?? {};
+    final summary = Map<String, dynamic>.from((data['summary'] ?? {}) as Map);
+    final breakdown = Map<String, dynamic>.from((summary['breakdown'] ?? {}) as Map);
+    final insights = (data['insights'] as List?) ?? [];
+
     final tasks = Map<String, dynamic>.from((data['tasks'] ?? {}) as Map);
     final focus = Map<String, dynamic>.from((data['focus'] ?? {}) as Map);
     final habits = Map<String, dynamic>.from((data['habits'] ?? {}) as Map);
@@ -127,16 +292,22 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final learning = Map<String, dynamic>.from((data['learning'] ?? {}) as Map);
     final finance = Map<String, dynamic>.from((data['finance'] ?? {}) as Map);
 
+    final dayScore = (summary['dayScore'] as num?)?.toInt() ?? 0;
+    final habitStreakDays = (summary['habitStreakDays'] as num?)?.toInt() ?? 0;
+    final completedToday = (summary['completedTasksToday'] as num?)?.toInt() ?? 0;
+    final focusTargetMins = (summary['focusTargetMinutes'] as num?)?.toInt() ?? 120;
+
     final dueTodayCount = (tasks['dueTodayCount'] as num?)?.toInt() ?? 0;
     final overdueCount = (tasks['overdueCount'] as num?)?.toInt() ?? 0;
     final topDue = (tasks['topDue'] as List?) ?? [];
 
     final todayMins = (focus['todayMinutes'] as num?)?.toInt() ?? 0;
     final weekMins = (focus['weekMinutes'] as num?)?.toInt() ?? 0;
+    final dailyTrend = (focus['dailyTrend'] as List?) ?? [];
+    final recentSessions = (focus['recentSessions'] as List?) ?? [];
 
     final habitsTotal = (habits['total'] as num?)?.toInt() ?? 0;
     final habitsDone = (habits['doneToday'] as num?)?.toInt() ?? 0;
-    final habitRatio = habitsTotal > 0 ? habitsDone / habitsTotal : 0.0;
     final habitItems = (habits['items'] as List?) ?? [];
 
     final nowGoals = (goals['now'] as List?) ?? [];
@@ -149,15 +320,31 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final learnRatio = totalBlocks > 0 ? learnedBlocks / totalBlocks : 0.0;
 
     final netWorth = (finance['netWorth'] as num?) ?? 0;
-    final recurring = (finance['monthlyRecurring'] as num?) ?? 0;
+    final todayExpense = (finance['todayExpense'] as num?) ?? 0;
     final monthIncome = (finance['monthIncome'] as num?) ?? 0;
     final monthExpense = (finance['monthExpense'] as num?) ?? 0;
+    final upcomingRecurring = (finance['upcomingRecurring'] as List?) ?? [];
+    final topCategories = (finance['topCategories'] as List?) ?? [];
+
+    final scoreColor = dayScore >= 75
+        ? Obsidian.mint
+        : dayScore >= 45
+            ? Obsidian.accent
+            : Obsidian.amber;
+
+    final maxTrend = dailyTrend.fold<int>(
+      focusTargetMins > 0 ? focusTargetMins : 60,
+      (prev, raw) {
+        final m = ((raw as Map)['minutes'] as num?)?.toInt() ?? 0;
+        return m > prev ? m : prev;
+      },
+    );
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
       children: [
-        // Hero Strip: Habit Ring + Key Numbers
+        // Hero Strip: Day Score Ring + Core Numbers
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -167,26 +354,23 @@ class _InsightsScreenState extends State<InsightsScreen> {
           ),
           child: Row(
             children: [
-              GestureDetector(
-                onTap: () => widget.onJumpTab(2),
-                child: RingGauge(
-                  progress: habitRatio,
-                  size: 74,
-                  strokeWidth: 5,
-                  color: Obsidian.mint,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '$habitsDone/$habitsTotal',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFeatures: Obsidian.mono),
-                      ),
-                      const Text('habits', style: TextStyle(fontSize: 9.5, color: Obsidian.inkMuted)),
-                    ],
-                  ),
+              RingGauge(
+                progress: dayScore / 100.0,
+                size: 78,
+                strokeWidth: 5.5,
+                color: scoreColor,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$dayScore',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, fontFeatures: Obsidian.mono),
+                    ),
+                    const Text('score', style: TextStyle(fontSize: 9.5, color: Obsidian.inkMuted)),
+                  ],
                 ),
               ),
-              const SizedBox(width: 20),
+              const SizedBox(width: 18),
               Expanded(
                 child: Column(
                   children: [
@@ -196,6 +380,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                           child: _Stat(
                             label: 'DUE',
                             value: '$dueTodayCount',
+                            sub: overdueCount > 0 ? '$overdueCount overdue' : '$completedToday done',
                             accent: overdueCount > 0 ? Obsidian.coral : Obsidian.ink,
                             onTap: () => widget.onJumpTab(1),
                           ),
@@ -217,15 +402,18 @@ class _InsightsScreenState extends State<InsightsScreen> {
                       children: [
                         Expanded(
                           child: _Stat(
-                            label: 'NET WORTH',
-                            value: formatInr(netWorth, hidden: _hideFinance, compact: true),
-                            onTap: () => widget.onJumpTab(3),
+                            label: 'HABITS',
+                            value: '$habitsDone/$habitsTotal',
+                            sub: habitStreakDays > 0 ? '${habitStreakDays}d streak' : '${breakdown['habits'] ?? 0}%',
+                            accent: Obsidian.mint,
+                            onTap: () => widget.onJumpTab(2),
                           ),
                         ),
                         Expanded(
                           child: _Stat(
-                            label: 'RECURRING',
-                            value: formatInr(recurring, hidden: _hideFinance, compact: true),
+                            label: 'TODAY OUT',
+                            value: formatInr(todayExpense, hidden: _hideFinance, compact: true),
+                            sub: formatInr(netWorth, hidden: _hideFinance, compact: true),
                             accent: Obsidian.inkSecondary,
                             onTap: () => widget.onJumpTab(3),
                           ),
@@ -239,9 +427,83 @@ class _InsightsScreenState extends State<InsightsScreen> {
           ),
         ),
 
-        const SizedBox(height: 24),
+        // Smart Daily Insights strip
+        if (insights.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 76,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: insights.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, i) {
+                final ins = Map<String, dynamic>.from(insights[i] as Map);
+                final tone = '${ins['tone'] ?? 'info'}';
+                final borderColor = tone == 'danger'
+                    ? Obsidian.coral.withValues(alpha: 0.45)
+                    : tone == 'warn'
+                        ? Obsidian.amber.withValues(alpha: 0.45)
+                        : tone == 'good'
+                            ? Obsidian.mint.withValues(alpha: 0.45)
+                            : Obsidian.hairline;
+                final dotColor = tone == 'danger'
+                    ? Obsidian.coral
+                    : tone == 'warn'
+                        ? Obsidian.amber
+                        : tone == 'good'
+                            ? Obsidian.mint
+                            : Obsidian.accent;
+                return GestureDetector(
+                  onTap: () => _navigateForHref('${ins['href'] ?? ''}'),
+                  child: Container(
+                    width: 215,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: Obsidian.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderColor, width: 0.8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${ins['title']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${ins['detail']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: Obsidian.inkMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
 
-        // Tasks Due
+        const SizedBox(height: 22),
+
+        // Interactive Tasks Due
         SectionLabel(
           label: 'Focus Today',
           actionLabel: 'Open',
@@ -257,47 +519,58 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 ]
               : topDue.map((raw) {
                   final t = Map<String, dynamic>.from(raw as Map);
+                  final id = '${t['id']}';
                   final overdue = t['overdue'] == true;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: overdue ? Obsidian.coral : priorityDotColor('${t['priority']}'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            '${t['title']}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                        Text(
-                          overdue ? 'overdue' : '${t['priority']}',
-                          style: TextStyle(
-                            fontSize: 11.5,
+                  final busy = _busyTaskId == id;
+                  return InkWell(
+                    onTap: busy ? null : () => _completeTask(id),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      child: Row(
+                        children: [
+                          Icon(
+                            busy ? Icons.hourglass_top_rounded : Icons.radio_button_unchecked_rounded,
+                            size: 18,
                             color: overdue ? Obsidian.coral : Obsidian.inkMuted,
-                            fontWeight: overdue ? FontWeight.w600 : FontWeight.w400,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 10),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: overdue ? Obsidian.coral : priorityDotColor('${t['priority']}'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${t['title']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                          Text(
+                            overdue ? 'overdue' : '${t['priority']}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: overdue ? Obsidian.coral : Obsidian.inkMuted,
+                              fontWeight: overdue ? FontWeight.w600 : FontWeight.w400,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }).toList(),
         ),
 
-        const SizedBox(height: 24),
+        const SizedBox(height: 22),
 
-        // Habits
+        // Interactive Habits with 7-day dots & streaks
         SectionLabel(
-          label: 'Habits',
+          label: 'Habits · $habitsDone/$habitsTotal',
           actionLabel: 'Open',
           onAction: () => widget.onJumpTab(2),
         ),
@@ -311,43 +584,155 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 ]
               : habitItems.map((raw) {
                   final h = Map<String, dynamic>.from(raw as Map);
+                  final id = '${h['id']}';
                   final done = h['doneToday'] == true;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    child: Row(
-                      children: [
-                        Icon(
-                          done ? Icons.check_circle_rounded : Icons.circle_outlined,
-                          size: 16,
-                          color: done ? Obsidian.mint : Obsidian.inkMuted,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            '${h['name']}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: done ? Obsidian.inkMuted : Obsidian.ink,
-                              decoration: done ? TextDecoration.lineThrough : null,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          done ? 'done' : 'pending',
-                          style: TextStyle(
-                            fontSize: 11.5,
+                  final streak = (h['streak'] as num?)?.toInt() ?? 0;
+                  final weekDots = (h['weekDots'] as List?) ?? [];
+                  final busy = _busyHabitId == id;
+                  return InkWell(
+                    onTap: busy ? null : () => _toggleHabit(id),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      child: Row(
+                        children: [
+                          Icon(
+                            done ? Icons.check_circle_rounded : Icons.circle_outlined,
+                            size: 18,
                             color: done ? Obsidian.mint : Obsidian.inkMuted,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${h['name']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: done ? Obsidian.inkMuted : Obsidian.ink,
+                                decoration: done ? TextDecoration.lineThrough : null,
+                              ),
+                            ),
+                          ),
+                          if (weekDots.isNotEmpty) ...[
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: weekDots.map((d) {
+                                return Container(
+                                  width: 5,
+                                  height: 5,
+                                  margin: const EdgeInsets.only(right: 3),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: d == true ? Obsidian.mint : Obsidian.surfaceRaised,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            streak > 0 ? '${streak}d' : done ? 'done' : 'pending',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: done ? Obsidian.mint : Obsidian.inkMuted,
+                              fontFeatures: Obsidian.mono,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }).toList(),
         ),
 
-        const SizedBox(height: 24),
+        // 7-Day Focus Trend
+        if (dailyTrend.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          SectionLabel(
+            label: 'Focus · 7 Days',
+            actionLabel: formatMinutes(weekMins),
+            onAction: () => widget.onJumpTab(1),
+          ),
+          ObsidianGroup(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                child: SizedBox(
+                  height: 108,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: dailyTrend.map((raw) {
+                      final d = Map<String, dynamic>.from(raw as Map);
+                      final mins = (d['minutes'] as num?)?.toInt() ?? 0;
+                      final label = '${d['label']}';
+                      final isToday = label == 'Today';
+                      final ratio = maxTrend > 0 ? (mins / maxTrend).clamp(0.0, 1.0) : 0.0;
+                      final barHeight = mins > 0 ? (ratio * 64).clamp(6.0, 64.0) : 3.0;
+                      return Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              mins > 0 ? '${mins}m' : '',
+                              style: const TextStyle(fontSize: 9.5, color: Obsidian.inkMuted, fontFeatures: Obsidian.mono),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              width: 18,
+                              height: barHeight,
+                              decoration: BoxDecoration(
+                                color: isToday
+                                    ? Obsidian.accent
+                                    : mins > 0
+                                        ? Obsidian.mint.withValues(alpha: 0.7)
+                                        : Obsidian.surfaceRaised,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              isToday ? 'Now' : label.substring(0, label.length >= 2 ? 2 : label.length),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: isToday ? FontWeight.w600 : FontWeight.w400,
+                                color: isToday ? Obsidian.ink : Obsidian.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+              if (recentSessions.isNotEmpty)
+                ...recentSessions.take(3).map((raw) {
+                  final s = Map<String, dynamic>.from(raw as Map);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${s['title']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13, color: Obsidian.inkSecondary),
+                          ),
+                        ),
+                        Text(
+                          formatMinutes((s['durationMinutes'] as num?)?.toInt() ?? 0),
+                          style: const TextStyle(fontSize: 12, color: Obsidian.inkMuted, fontFeatures: Obsidian.mono),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ],
+
+        const SizedBox(height: 22),
 
         // Now Goals
         SectionLabel(
@@ -398,9 +783,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 }).toList(),
         ),
 
-        const SizedBox(height: 24),
+        const SizedBox(height: 22),
 
-        // Learning + Cash flow
+        // Learning + Cash flow + Bills + Categories
         SectionLabel(
           label: 'Pulse',
           actionLabel: 'Learning',
@@ -449,6 +834,90 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 ],
               ),
             ),
+            if (topCategories.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'TOP SPEND',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.7, color: Obsidian.inkMuted),
+                    ),
+                    const SizedBox(height: 10),
+                    ...topCategories.map((raw) {
+                      final c = Map<String, dynamic>.from(raw as Map);
+                      final pct = (c['pct'] as num?)?.toDouble() ?? 0;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${c['category']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                                Text(
+                                  '${formatInr((c['amount'] as num?) ?? 0, hidden: _hideFinance, compact: true)} · ${pct.toInt()}%',
+                                  style: const TextStyle(fontSize: 11.5, color: Obsidian.inkMuted, fontFeatures: Obsidian.mono),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ThinBar(value: pct / 100.0, color: Obsidian.coral),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            if (upcomingRecurring.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'BILLS DUE (7D)',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.7, color: Obsidian.inkMuted),
+                    ),
+                    const SizedBox(height: 8),
+                    ...upcomingRecurring.map((raw) {
+                      final r = Map<String, dynamic>.from(raw as Map);
+                      final days = (r['daysUntil'] as num?)?.toInt() ?? 0;
+                      final when = days == 0 ? 'today' : days == 1 ? 'tomorrow' : 'in ${days}d';
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${r['name']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                            Text(
+                              '${formatInr((r['amount'] as num?) ?? 0, hidden: _hideFinance, compact: true)} · $when',
+                              style: const TextStyle(fontSize: 11.5, color: Obsidian.amber, fontFeatures: Obsidian.mono),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
           ],
         ),
       ],
