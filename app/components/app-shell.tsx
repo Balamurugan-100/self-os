@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { href: "/goals", label: "Goals", key: "4" },
   { href: "/learning", label: "Learning", key: "5" },
   { href: "/finance", label: "Money", key: "6" },
+  { href: "/review", label: "Review", key: "7" },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {

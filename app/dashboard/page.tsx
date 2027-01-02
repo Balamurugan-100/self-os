@@ -89,6 +89,13 @@ interface IntelligenceData {
     deltaPct: number;
     label: string;
   };
+  correlations?: {
+    id: string;
+    title: string;
+    detail: string;
+    strength: number;
+    direction: "positive" | "negative";
+  }[];
   recommendedAction: { title: string; reason: string; href: string; label: string } | null;
 }
 
@@ -284,6 +291,12 @@ export default function Dashboard() {
       const next = { ...prev, ...patch };
       writeCheckIn(key, next);
       setCheckIns((all) => ({ ...all, [key]: next }));
+      fetch("/api/checkins", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ date: key, ...next }),
+      }).catch(() => {});
       return next;
     });
   }
@@ -805,6 +818,24 @@ export default function Dashboard() {
                 </div>
               )}
             </div>
+
+            {data.intelligence.correlations && data.intelligence.correlations.length > 0 && (
+              <div className="md:col-span-3 flex flex-wrap gap-2 border-t border-border pt-3">
+                {data.intelligence.correlations.map((c) => (
+                  <div
+                    key={c.id}
+                    className={cn(
+                      "rounded-lg border px-3 py-1.5 text-xs",
+                      c.direction === "positive"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                    )}
+                  >
+                    <span className="font-semibold">{c.title}:</span> {c.detail}
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

@@ -54,6 +54,14 @@ export interface SmartReminder {
   href: string;
 }
 
+export interface CorrelationInsight {
+  id: string;
+  title: string;
+  detail: string;
+  strength: number; // absolute lift % or |r|
+  direction: "positive" | "negative";
+}
+
 export interface IntelligenceReport {
   generatedAt: string;
   spendForecast: SpendForecast;
@@ -61,6 +69,7 @@ export interface IntelligenceReport {
   focusPattern: FocusPattern;
   habitRisks: HabitRisk[];
   momentumTrend: MomentumTrend;
+  correlations: CorrelationInsight[];
   recommendedAction: { title: string; reason: string; href: string; label: string } | null;
   reminders: SmartReminder[];
 }
@@ -333,6 +342,83 @@ export function computeMomentumTrend(params: {
   return { direction, slope, deltaPct, label };
 }
 
+function computeCorrelations(params: {
+  todayKey: string;
+  habits: { id: string; name: string; completedDates: Set<string> }[];
+  dailyFocusMinutes: Map<string, number>;
+  dailyExpenses: { day: string; total: number }[];
+}): CorrelationInsight[] {
+  const insights: CorrelationInsight[] = [];
+  const expenseMap = new Map<string, number>();
+  for (const row of params.dailyExpenses) {
+    expenseMap.set(row.day, (expenseMap.get(row.day) ?? 0) + row.total);
+  }
+
+  // Last 30 days
+  const days = Array.from({ length: 30 }, (_, i) => addDays(params.todayKey, -i));
+
+  for (const h of params.habits) {
+    const doneFocus: number[] = [];
+    const missFocus: number[] = [];
+    for (const dk of days) {
+      const f = params.dailyFocusMinutes.get(dk) ?? 0;
+      if (h.completedDates.has(dk)) doneFocus.push(f);
+      else missFocus.push(f);
+    }
+    if (doneFocus.length >= 3 && missFocus.length >= 3) {
+      const avgDone = mean(doneFocus);
+      const avgMiss = mean(missFocus);
+      if (avgMiss > 0) {
+        const lift = Math.round(((avgDone - avgMiss) / avgMiss) * 100);
+        if (Math.abs(lift) >= 20) {
+          insights.push({
+            id: `corr-focus-${h.id}`,
+            title: `${h.name} ↔ Focus`,
+            detail:
+              lift > 0
+                ? `Focus is ${lift}% higher on days you complete ${h.name} (${Math.round(avgDone)}m vs ${Math.round(avgMiss)}m)`
+                : `Focus averages ${Math.round(avgDone)}m on ${h.name} days vs ${Math.round(avgMiss)}m otherwise`,
+            strength: Math.abs(lift),
+            direction: lift > 0 ? "positive" : "negative",
+          });
+        }
+      }
+    }
+  }
+
+  // Compare daily spend on days with ≥1 habit vs 0 habits
+  const activeSpend: number[] = [];
+  const idleSpend: number[] = [];
+  for (const dk of days) {
+    const s = expenseMap.get(dk) ?? 0;
+    if (s <= 0) continue;
+    const anyHabit = params.habits.some((h) => h.completedDates.has(dk));
+    if (anyHabit) activeSpend.push(s);
+    else idleSpend.push(s);
+  }
+  if (activeSpend.length >= 3 && idleSpend.length >= 3) {
+    const avgActive = mean(activeSpend);
+    const avgIdle = mean(idleSpend);
+    if (avgIdle > 0) {
+      const diffPct = Math.round(((avgActive - avgIdle) / avgIdle) * 100);
+      if (Math.abs(diffPct) >= 15) {
+        insights.push({
+          id: "corr-spend-habits",
+          title: "Habits ↔ Daily Spend",
+          detail:
+            diffPct < 0
+              ? `You spend ${Math.abs(diffPct)}% less on days you hit at least 1 habit`
+              : `Daily spend averages ${diffPct}% higher on active habit days`,
+          strength: Math.abs(diffPct),
+          direction: diffPct < 0 ? "positive" : "negative",
+        });
+      }
+    }
+  }
+
+  return insights.sort((a, b) => b.strength - a.strength).slice(0, 3);
+}
+
 export function buildIntelligenceReport(params: {
   todayKey: string;
   monthExpense: number;
@@ -469,6 +555,13 @@ export function buildIntelligenceReport(params: {
     };
   }
 
+  const correlations = computeCorrelations({
+    todayKey: params.todayKey,
+    habits: params.habits,
+    dailyFocusMinutes: params.dailyFocusMinutes,
+    dailyExpenses: params.dailyExpenses,
+  });
+
   return {
     generatedAt: new Date().toISOString(),
     spendForecast,
@@ -476,6 +569,7 @@ export function buildIntelligenceReport(params: {
     focusPattern,
     habitRisks: habitRisks.slice(0, 4),
     momentumTrend,
+    correlations,
     recommendedAction,
     reminders,
   };
