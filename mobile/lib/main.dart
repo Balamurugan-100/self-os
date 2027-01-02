@@ -10,6 +10,7 @@ import 'screens/insights_screen.dart';
 import 'screens/learning_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/more_screen.dart';
+import 'screens/review_screen.dart';
 import 'screens/tasks_screen.dart';
 import 'theme.dart';
 
@@ -169,6 +170,14 @@ class _HomeShellState extends State<_HomeShell> {
     );
   }
 
+  void _openReview() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ReviewScreen(api: widget.api, onUnauthorized: widget.onUnauthorized),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final screens = [
@@ -187,6 +196,7 @@ class _HomeShellState extends State<_HomeShell> {
         api: widget.api,
         onOpenGoals: _openGoals,
         onOpenLearning: _openLearning,
+        onOpenReview: _openReview,
         onSignedOut: widget.onSignedOut,
       ),
     ];

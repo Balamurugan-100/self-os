@@ -6,6 +6,7 @@ class MoreScreen extends StatelessWidget {
   final ApiClient api;
   final VoidCallback onOpenGoals;
   final VoidCallback onOpenLearning;
+  final VoidCallback onOpenReview;
   final VoidCallback onSignedOut;
 
   const MoreScreen({
@@ -13,6 +14,7 @@ class MoreScreen extends StatelessWidget {
     required this.api,
     required this.onOpenGoals,
     required this.onOpenLearning,
+    required this.onOpenReview,
     required this.onSignedOut,
   });
 
@@ -78,6 +80,12 @@ class MoreScreen extends StatelessWidget {
                 title: 'Learning',
                 subtitle: 'Concepts, blocks, and notes',
                 onTap: onOpenLearning,
+              ),
+              _NavRow(
+                icon: Icons.insights_rounded,
+                title: 'Weekly Review',
+                subtitle: 'Week-over-week trends & carry forward',
+                onTap: onOpenReview,
               ),
             ],
           ),
