@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
 import '../theme.dart';
+import 'reminders_screen.dart';
 
 const _checkInPrefsKey = 'selfos_daily_checkins_v1';
 const _moods = ['Sharp', 'Calm', 'Fired Up', 'Tired', 'Stressed'];
@@ -364,8 +365,26 @@ class _InsightsScreenState extends State<InsightsScreen> {
     if (created == true) _load(silent: true);
   }
 
+  void _openReminders() {
+    final intel = Map<String, dynamic>.from((_data?['intelligence'] ?? {}) as Map);
+    final smartAlerts = ((intel['reminders'] as List?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RemindersScreen(
+          smartAlerts: smartAlerts,
+          onNavigateHref: _navigateForHref,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final intelForBadge = Map<String, dynamic>.from((_data?['intelligence'] ?? {}) as Map);
+    final alertCount = ((intelForBadge['reminders'] as List?) ?? []).length;
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -385,6 +404,26 @@ class _InsightsScreenState extends State<InsightsScreen> {
         ),
         toolbarHeight: 64,
         actions: [
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Reminders & alerts',
+                onPressed: _openReminders,
+                icon: const Icon(Icons.notifications_none_rounded, size: 20, color: Obsidian.inkSecondary),
+              ),
+              if (alertCount > 0)
+                Positioned(
+                  right: 10,
+                  top: 14,
+                  child: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Obsidian.accent),
+                  ),
+                ),
+            ],
+          ),
           IconButton(
             tooltip: 'Copy daily summary',
             onPressed: _data == null ? null : _copyDailySummary,
@@ -436,6 +475,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final summary = Map<String, dynamic>.from((data['summary'] ?? {}) as Map);
     final breakdown = Map<String, dynamic>.from((summary['breakdown'] ?? {}) as Map);
     final insights = (data['insights'] as List?) ?? [];
+    final intel = Map<String, dynamic>.from((data['intelligence'] ?? {}) as Map);
+    final forecast = Map<String, dynamic>.from((intel['spendForecast'] ?? {}) as Map);
+    final focusPattern = Map<String, dynamic>.from((intel['focusPattern'] ?? {}) as Map);
+    final momentumTrend = Map<String, dynamic>.from((intel['momentumTrend'] ?? {}) as Map);
+    final anomalies = (intel['anomalies'] as List?) ?? [];
+    final habitRisks = (intel['habitRisks'] as List?) ?? [];
 
     final tasks = Map<String, dynamic>.from((data['tasks'] ?? {}) as Map);
     final focus = Map<String, dynamic>.from((data['focus'] ?? {}) as Map);
@@ -655,6 +700,107 @@ class _InsightsScreenState extends State<InsightsScreen> {
         ],
 
         const SizedBox(height: 22),
+
+        // Smart Forecast & Signals (on-server statistical engine)
+        if (intel.isNotEmpty) ...[
+          const SectionLabel(label: 'Smart Forecast'),
+          ObsidianGroup(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Projected Month Spend', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                        Text(
+                          '${forecast['confidence'] ?? 'low'} conf',
+                          style: const TextStyle(fontSize: 10.5, color: Obsidian.accent),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      formatInr((forecast['projectedMonthTotal'] as num?) ?? 0, hidden: _hideFinance, compact: true),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, fontFeatures: Obsidian.mono),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${momentumTrend['label'] ?? ''}',
+                      style: const TextStyle(fontSize: 11.5, color: Obsidian.inkSecondary),
+                    ),
+                    if (anomalies.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Spend spike (${(anomalies.first as Map)['zScore']}σ) on ${(anomalies.first as Map)['date']}',
+                        style: const TextStyle(fontSize: 11.5, color: Obsidian.amber),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _Stat(
+                        label: 'PRIME FOCUS',
+                        value: '${focusPattern['primeWindow'] ?? '—'}',
+                        sub: 'Best: ${focusPattern['bestWeekday'] ?? '—'}',
+                      ),
+                    ),
+                    Expanded(
+                      child: _Stat(
+                        label: 'CONSISTENCY',
+                        value: '${focusPattern['consistencyScore'] ?? 0}%',
+                        sub: '${(habitRisks.length)} habits tracked',
+                        accent: Obsidian.accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (habitRisks.isNotEmpty)
+                ...habitRisks.take(2).map((raw) {
+                  final hr = Map<String, dynamic>.from(raw as Map);
+                  final risk = '${hr['risk'] ?? 'low'}';
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${hr['name']}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                              Text('${hr['reason']}', style: const TextStyle(fontSize: 11, color: Obsidian.inkMuted)),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '${hr['completionProb']}%',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: Obsidian.mono,
+                            color: risk == 'high'
+                                ? Obsidian.coral
+                                : risk == 'medium'
+                                    ? Obsidian.amber
+                                    : Obsidian.mint,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+          const SizedBox(height: 22),
+        ],
 
         // Interactive Tasks Due
         SectionLabel(
