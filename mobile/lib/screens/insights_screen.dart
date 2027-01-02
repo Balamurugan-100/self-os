@@ -1,7 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
 import '../theme.dart';
+
+const _checkInPrefsKey = 'selfos_daily_checkins_v1';
+const _moods = ['Sharp', 'Calm', 'Fired Up', 'Tired', 'Stressed'];
 
 class InsightsScreen extends StatefulWidget {
   final ApiClient api;
@@ -32,11 +38,152 @@ class _InsightsScreenState extends State<InsightsScreen> {
   String? _error;
   String? _busyHabitId;
   String? _busyTaskId;
+  String? _busyPresetId;
+  int? _loggingFocus;
+
+  Map<String, Map<String, dynamic>> _checkIns = {};
+  int _energy = 0;
+  String _mood = '';
+  final _winController = TextEditingController();
+  final _tomorrowController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _loadCheckIns();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _winController.dispose();
+    _tomorrowController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCheckIns() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_checkInPrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final mapped = decoded.map(
+        (k, v) => MapEntry(k, Map<String, dynamic>.from(v as Map)),
+      );
+      final today = mapped[toDateKey(DateTime.now())];
+      if (!mounted) return;
+      setState(() {
+        _checkIns = mapped;
+        if (today != null) {
+          _energy = (today['energy'] as num?)?.toInt() ?? 0;
+          _mood = '${today['mood'] ?? ''}';
+          _winController.text = '${today['win'] ?? ''}';
+          _tomorrowController.text = '${today['tomorrow'] ?? ''}';
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveCheckIn() async {
+    final key = toDateKey(DateTime.now());
+    final entry = {
+      'energy': _energy,
+      'mood': _mood,
+      'win': _winController.text.trim(),
+      'tomorrow': _tomorrowController.text.trim(),
+    };
+    setState(() => _checkIns[key] = entry);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_checkInPrefsKey, jsonEncode(_checkIns));
+    } catch (_) {}
+  }
+
+  Future<void> _quickLogFocus(int minutes) async {
+    if (_loggingFocus != null) return;
+    setState(() => _loggingFocus = minutes);
+    try {
+      await widget.api.post('/api/time', {
+        'title': 'Focus block (${minutes}m)',
+        'category': 'work',
+        'durationMinutes': minutes,
+      });
+      await _load(silent: true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Logged +${minutes}m focus')),
+        );
+      }
+    } on UnauthorizedException {
+      widget.onUnauthorized();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not log focus: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loggingFocus = null);
+    }
+  }
+
+  Future<void> _quickLogPreset(Map<String, dynamic> preset) async {
+    final id = '${preset['id']}';
+    if (_busyPresetId != null) return;
+    setState(() => _busyPresetId = id);
+    try {
+      await widget.api.post('/api/finance', {
+        'kind': 'transaction',
+        'type': '${preset['type']}' == 'income' ? 'income' : 'expense',
+        'category': '${preset['category'] ?? 'Other'}',
+        'amount': (preset['amount'] as num?)?.toDouble() ?? 0,
+        'source': '${preset['source'] ?? ''}',
+        'description': '${preset['label'] ?? ''}',
+      });
+      await _load(silent: true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Logged ${preset['label']}')),
+        );
+      }
+    } on UnauthorizedException {
+      widget.onUnauthorized();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not log preset: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyPresetId = null);
+    }
+  }
+
+  Future<void> _copyDailySummary() async {
+    final data = _data;
+    if (data == null) return;
+    final todayKey = toDateKey(DateTime.now());
+    final summary = Map<String, dynamic>.from((data['summary'] ?? {}) as Map);
+    final tasks = Map<String, dynamic>.from((data['tasks'] ?? {}) as Map);
+    final focus = Map<String, dynamic>.from((data['focus'] ?? {}) as Map);
+    final habits = Map<String, dynamic>.from((data['habits'] ?? {}) as Map);
+    final lines = [
+      '## SelfOS Daily Summary — $todayKey',
+      '- **Day Score:** ${summary['dayScore'] ?? 0}/100',
+      '- **Tasks:** ${summary['completedTasksToday'] ?? 0} done · ${tasks['dueTodayCount'] ?? 0} due (${tasks['overdueCount'] ?? 0} overdue)',
+      '- **Focus:** ${formatMinutes((focus['todayMinutes'] as num?)?.toInt() ?? 0)} today · ${formatMinutes((focus['weekMinutes'] as num?)?.toInt() ?? 0)} last 7d',
+      '- **Habits:** ${habits['doneToday'] ?? 0}/${habits['total'] ?? 0}',
+      if (_mood.isNotEmpty || _energy > 0)
+        '- **Check-in:** ${_mood.isEmpty ? '—' : _mood} · Energy ${_energy > 0 ? _energy : '—'}/5',
+      if (_winController.text.trim().isNotEmpty) '- **Win:** ${_winController.text.trim()}',
+      if (_tomorrowController.text.trim().isNotEmpty) '- **Tomorrow #1:** ${_tomorrowController.text.trim()}',
+    ];
+    await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Daily summary copied to clipboard')),
+      );
+    }
   }
 
   @override
@@ -239,6 +386,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
         toolbarHeight: 64,
         actions: [
           IconButton(
+            tooltip: 'Copy daily summary',
+            onPressed: _data == null ? null : _copyDailySummary,
+            icon: const Icon(Icons.copy_rounded, size: 18, color: Obsidian.inkSecondary),
+          ),
+          IconButton(
             tooltip: _hideFinance ? 'Show amounts' : 'Hide amounts',
             onPressed: () => setState(() => _hideFinance = !_hideFinance),
             icon: Icon(
@@ -325,6 +477,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final monthExpense = (finance['monthExpense'] as num?) ?? 0;
     final upcomingRecurring = (finance['upcomingRecurring'] as List?) ?? [];
     final topCategories = (finance['topCategories'] as List?) ?? [];
+    final financePresets = (finance['presets'] as List?) ?? [];
 
     final scoreColor = dayScore >= 75
         ? Obsidian.mint
@@ -705,6 +858,29 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   ),
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'QUICK LOG',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.7, color: Obsidian.inkMuted),
+                    ),
+                    for (final mins in [15, 25, 45, 60])
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          _loggingFocus == mins ? '...' : '+${mins}m',
+                          style: const TextStyle(fontSize: 11.5, fontFeatures: Obsidian.mono),
+                        ),
+                        onPressed: _loggingFocus != null ? null : () => _quickLogFocus(mins),
+                      ),
+                  ],
+                ),
+              ),
               if (recentSessions.isNotEmpty)
                 ...recentSessions.take(3).map((raw) {
                   final s = Map<String, dynamic>.from(raw as Map);
@@ -879,6 +1055,39 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   ],
                 ),
               ),
+            if (financePresets.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '1-TAP LOG',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.7, color: Obsidian.inkMuted),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: financePresets.map((raw) {
+                        final p = Map<String, dynamic>.from(raw as Map);
+                        final id = '${p['id']}';
+                        final amt = (p['amount'] as num?) ?? 0;
+                        return ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            _busyPresetId == id
+                                ? '...'
+                                : '${p['label']} · ${formatInr(amt, hidden: _hideFinance, compact: true)}',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          onPressed: _busyPresetId != null ? null : () => _quickLogPreset(p),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
             if (upcomingRecurring.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
@@ -918,6 +1127,100 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   ],
                 ),
               ),
+          ],
+        ),
+
+        const SizedBox(height: 22),
+
+        // Daily Check-In (local-only, zero friction)
+        const SectionLabel(label: 'Daily Check-In'),
+        ObsidianGroup(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'ENERGY',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.7, color: Obsidian.inkMuted),
+                      ),
+                      Row(
+                        children: List.generate(7, (i) {
+                          final dt = DateTime.now().subtract(Duration(days: 6 - i));
+                          final e = (_checkIns[toDateKey(dt)]?['energy'] as num?)?.toInt() ?? 0;
+                          return Container(
+                            width: 7,
+                            height: 7,
+                            margin: const EdgeInsets.only(left: 4),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: e >= 4
+                                  ? Obsidian.mint
+                                  : e == 3
+                                      ? Obsidian.accent
+                                      : e > 0
+                                          ? Obsidian.amber
+                                          : Obsidian.surfaceRaised,
+                            ),
+                          );
+                        }),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [1, 2, 3, 4, 5].map((n) {
+                      final sel = _energy == n;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text('$n', style: const TextStyle(fontSize: 12, fontFeatures: Obsidian.mono)),
+                          selected: sel,
+                          onSelected: (_) {
+                            setState(() => _energy = sel ? 0 : n);
+                            _saveCheckIn();
+                          },
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _moods.map((m) {
+                      final sel = _mood == m;
+                      return ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(m, style: const TextStyle(fontSize: 11.5)),
+                        selected: sel,
+                        onSelected: (_) {
+                          setState(() => _mood = sel ? '' : m);
+                          _saveCheckIn();
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _winController,
+                    decoration: const InputDecoration(hintText: "Today's #1 win or gratitude"),
+                    onChanged: (_) => _saveCheckIn(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _tomorrowController,
+                    decoration: const InputDecoration(hintText: "Tomorrow's #1 priority"),
+                    onChanged: (_) => _saveCheckIn(),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ],
