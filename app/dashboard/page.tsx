@@ -434,9 +434,16 @@ export default function Dashboard() {
 
   useEffect(() => {
     const onNew = () => inputRef.current?.focus();
+    const onRefresh = () => {
+      load(true);
+    };
     window.addEventListener("selfos:new", onNew);
-    return () => window.removeEventListener("selfos:new", onNew);
-  }, []);
+    window.addEventListener("selfos:refresh", onRefresh);
+    return () => {
+      window.removeEventListener("selfos:new", onNew);
+      window.removeEventListener("selfos:refresh", onRefresh);
+    };
+  }, [load]);
 
   async function handleQuickAdd(e: React.FormEvent) {
     e.preventDefault();

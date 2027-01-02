@@ -112,6 +112,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         return;
       }
 
+      if (e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("selfos:refresh"));
+        return;
+      }
+
       const match = NAV_ITEMS.find((item) => item.key === e.key);
       if (match) {
         e.preventDefault();
@@ -253,6 +259,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="flex items-center justify-between">
                 <span className="text-foreground/90">New item on current page</span>
                 <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">N</kbd>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-foreground/90">Refresh current page data</span>
+                <kbd className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs">R</kbd>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-foreground/90">Close form / dialog</span>

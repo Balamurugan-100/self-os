@@ -88,6 +88,14 @@ export default function WeeklyReviewPage() {
     };
   }, []);
 
+  useEffect(() => {
+    const onRefresh = () => {
+      load();
+    };
+    window.addEventListener("selfos:refresh", onRefresh);
+    return () => window.removeEventListener("selfos:refresh", onRefresh);
+  }, [load]);
+
   async function handleCarryForward() {
     if (carrying) return;
     setCarrying(true);
