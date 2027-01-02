@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     sql`SELECT id, name, balance FROM finance_cash WHERE user_id = ${user.id} ORDER BY created_at ASC`,
     sql`SELECT id, name, balance, last4 FROM finance_cards WHERE user_id = ${user.id} ORDER BY created_at ASC`,
     sql`SELECT id, name, category, amount, due_day, active FROM finance_recurring WHERE user_id = ${user.id} ORDER BY due_day ASC, created_at ASC`,
-    sql`SELECT id, type, category, amount, source, description, date FROM finance WHERE user_id = ${user.id} ORDER BY date DESC, created_at DESC`,
+    sql`SELECT id, type, category, amount, source, description, date, exclude_from_stats FROM finance WHERE user_id = ${user.id} ORDER BY date DESC, created_at DESC`,
     sql`SELECT id, label, type, category, amount, source FROM finance_presets WHERE user_id = ${user.id} ORDER BY created_at ASC`,
   ]);
 
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     cash: cash.map((c) => ({ id: String(c.id), name: String(c.name), balance: Number(c.balance) })),
     cards: cards.map((c) => ({ id: String(c.id), name: String(c.name), balance: Number(c.balance), last4: c.last4 ? String(c.last4) : undefined })),
     recurring: recurring.map((r) => ({ id: String(r.id), name: String(r.name), category: String(r.category), amount: Number(r.amount), dueDay: Number(r.due_day), active: Boolean(r.active) })),
-    transactions: transactions.map((t) => ({ id: String(t.id), type: String(t.type), category: String(t.category), amount: Number(t.amount), source: String(t.source ?? ""), description: String(t.description ?? "") })),
+    transactions: transactions.map((t) => ({ id: String(t.id), type: String(t.type), category: String(t.category), amount: Number(t.amount), source: String(t.source ?? ""), description: String(t.description ?? ""), excludeFromStats: Boolean(t.exclude_from_stats) })),
     presets: presets.map((p) => ({ id: String(p.id), label: String(p.label), type: String(p.type), category: String(p.category), amount: Number(p.amount), source: String(p.source ?? "") })),
   });
 }
@@ -138,11 +138,11 @@ export async function POST(request: NextRequest) {
     const description = typeof body?.description === "string" ? body.description.trim() : "";
     if (!(amount > 0)) return NextResponse.json({ error: "Amount must be greater than 0" }, { status: 400 });
     const [row] = await sql`
-      INSERT INTO finance (user_id, type, category, amount, source, description)
-      VALUES (${user.id}, ${type}, ${category}, ${amount}, ${source}, ${description})
-      RETURNING id, type, category, amount, source, description
+      INSERT INTO finance (user_id, type, category, amount, source, description, exclude_from_stats)
+      VALUES (${user.id}, ${type}, ${category}, ${amount}, ${source}, ${description}, ${type === 'expense' && body?.excludeFromStats === true})
+      RETURNING id, type, category, amount, source, description, exclude_from_stats
     `;
-    return NextResponse.json({ id: String(row.id), type: String(row.type), category: String(row.category), amount: Number(row.amount), source: String(row.source ?? ""), description: String(row.description ?? "") }, { status: 201 });
+    return NextResponse.json({ id: String(row.id), type: String(row.type), category: String(row.category), amount: Number(row.amount), source: String(row.source ?? ""), description: String(row.description ?? ""), excludeFromStats: Boolean(row.exclude_from_stats) }, { status: 201 });
   }
 
   if (kind === "preset") {
@@ -173,6 +173,13 @@ export async function PATCH(request: NextRequest) {
   if (!UUID_RE.test(id)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const sql = getSql();
+
+  if (kind === "transaction") {
+    if (typeof body.excludeFromStats !== "boolean") return NextResponse.json({error:"Invalid exclusion"}, {status:400});
+    const rows = await sql`UPDATE finance SET exclude_from_stats = ${body.excludeFromStats} WHERE id = ${id} AND user_id = ${user.id} AND type = 'expense' RETURNING id, exclude_from_stats`;
+    if (!rows.length) return NextResponse.json({error:"Not found"}, {status:404});
+    return NextResponse.json({id, excludeFromStats: Boolean(rows[0].exclude_from_stats)});
+  }
 
   if (kind === "account" || kind === "cash" || kind === "card") {
     const balance = Number(body?.balance);
