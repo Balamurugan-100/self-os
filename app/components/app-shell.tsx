@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { ConfirmProvider } from "./confirm-dialog";
 import { RemindersCenter } from "./reminders-panel";
+import { ActiveFocusBar } from "./active-focus-bar";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Today", key: "1" },
@@ -342,6 +343,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       )}
+      <ActiveFocusBar />
     </div>
     </ConfirmProvider>
   );

@@ -23,6 +23,8 @@ interface SmartReminder {
   title: string;
   detail: string;
   href: string;
+  targetType?: "task" | "habit";
+  targetId?: string;
 }
 
 const REMINDERS_KEY = "selfos:reminders:v1";
@@ -196,6 +198,39 @@ export function RemindersCenter() {
     setReminders(next);
   }
 
+  function markReminderDone(id: string) {
+    const today = localDateKey();
+    const next = reminders.map((r) =>
+      r.id === id
+        ? { ...r, lastFiredDate: today, enabled: r.repeat === "once" ? false : r.enabled }
+        : r
+    );
+    writeReminders(next);
+    setReminders(next);
+  }
+
+  async function completeSmartAlert(alert: SmartReminder) {
+    try {
+      if (alert.targetType === "task" && alert.targetId) {
+        await fetch(`/api/tasks/${alert.targetId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ completed: true }),
+        });
+      } else if (alert.targetType === "habit" && alert.targetId) {
+        await fetch(`/api/habits/${alert.targetId}/toggle`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ date: localDateKey() }),
+        });
+      }
+      dismissAlert(alert.id);
+      window.dispatchEvent(new CustomEvent("selfos:refresh"));
+    } catch {}
+  }
+
   function dismissAlert(id: string) {
     const next = [...new Set([...dismissed, id])];
     writeDismissed(next);
@@ -340,7 +375,16 @@ export function RemindersCenter() {
                             Dismiss
                           </button>
                         </div>
-                        <div className="mt-2.5 flex justify-end">
+                        <div className="mt-2.5 flex items-center justify-end gap-3">
+                          {a.targetId && (a.targetType === "task" || a.targetType === "habit") && (
+                            <button
+                              type="button"
+                              onClick={() => completeSmartAlert(a)}
+                              className="cursor-pointer rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/25"
+                            >
+                              ✓ Mark complete
+                            </button>
+                          )}
                           <Link
                             href={a.href}
                             onClick={() => setOpen(false)}
@@ -402,6 +446,13 @@ export function RemindersCenter() {
                             </p>
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => markReminderDone(r.id)}
+                              className="cursor-pointer rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                            >
+                              ✓ Done
+                            </button>
                             <button
                               type="button"
                               onClick={() => toggleReminder(r.id)}

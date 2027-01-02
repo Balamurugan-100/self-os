@@ -8,6 +8,7 @@ import { Input } from "../components/ui/input";
 import { PageSkeleton } from "../components/page-skeleton";
 import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
+import { startActiveFocus } from "../components/active-focus-bar";
 
 interface DashboardInsight {
   id: string;
@@ -908,6 +909,14 @@ export default function Dashboard() {
                   </button>
                   <span className={cn("h-2 w-2 shrink-0 rounded-full", PRIORITY_DOT[t.priority] ?? "bg-zinc-500")} />
                   <span className="min-w-0 flex-1 truncate text-sm">{t.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => startActiveFocus(t.title, t.id)}
+                    title={`Focus now on ${t.title}`}
+                    className="shrink-0 cursor-pointer rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-[#7b7bff]/60 hover:text-foreground"
+                  >
+                    ▶ Focus
+                  </button>
                   <span className={cn("shrink-0 text-xs", t.overdue ? "font-medium text-red-400" : "text-muted-foreground")}>
                     {t.overdue ? "Overdue" : t.due || t.priority}
                   </span>
