@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/notification_service.dart';
 
 const _activeFocusPrefsKey = 'selfos_active_focus_v1';
 
@@ -83,6 +84,7 @@ class ActiveFocusController extends ChangeNotifier {
       elapsedMs: 0,
       running: true,
     );
+    NotificationService.instance.syncActiveFocusNotification(title: title, running: true);
     notifyListeners();
     _persist();
   }
@@ -105,12 +107,14 @@ class ActiveFocusController extends ChangeNotifier {
             elapsedMs: cur.elapsedMs,
             running: true,
           );
+    NotificationService.instance.syncActiveFocusNotification(title: _state!.title, running: _state!.running);
     notifyListeners();
     _persist();
   }
 
   void clear() {
     _state = null;
+    NotificationService.instance.syncActiveFocusNotification(title: null, running: false);
     notifyListeners();
     _persist();
   }

@@ -217,6 +217,22 @@ class _InsightsScreenState extends State<InsightsScreen> {
         final fin = Map<String, dynamic>.from((next['finance'] ?? {}) as Map);
         final hasTxToday = ((fin['todayExpense'] as num?) ?? 0) > 0 || ((fin['todayIncome'] as num?) ?? 0) > 0;
         NotificationService.instance.syncDailyTransactionReminder(hasTransactionToday: hasTxToday);
+
+        final tks = Map<String, dynamic>.from((next['tasks'] ?? {}) as Map);
+        final hbs = Map<String, dynamic>.from((next['habits'] ?? {}) as Map);
+        final bills = ((fin['upcomingRecurring'] as List?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .where((b) => ((b['daysUntil'] as num?)?.toInt() ?? 99) <= 2)
+            .toList();
+        final totalHabits = (hbs['total'] as num?)?.toInt() ?? 0;
+        final doneHabits = (hbs['doneToday'] as num?)?.toInt() ?? 0;
+        NotificationService.instance.syncSmartStateAlerts(
+          overdueCount: (tks['overdueCount'] as num?)?.toInt() ?? 0,
+          pendingHabits: (totalHabits - doneHabits).clamp(0, totalHabits),
+          totalHabits: totalHabits,
+          upcomingBillsSoon: bills.length,
+          nextBillName: bills.isNotEmpty ? '${bills.first['name'] ?? ''}' : null,
+        );
         setState(() {
           _data = next;
           _error = null;

@@ -28,7 +28,13 @@ class RemindersScreen extends StatefulWidget {
 class _RemindersScreenState extends State<RemindersScreen> {
   List<Map<String, dynamic>> _custom = [];
   final Set<String> _completedAlertIds = {};
+  NotificationPrefs _prefs = NotificationService.instance.prefs;
   String _tab = 'alerts';
+
+  void _updatePrefs(NotificationPrefs next) {
+    setState(() => _prefs = next);
+    NotificationService.instance.updatePrefs(next);
+  }
 
   Future<void> _completeAlert(Map<String, dynamic> alert) async {
     final targetType = '${alert['targetType'] ?? ''}';
@@ -196,18 +202,24 @@ class _RemindersScreenState extends State<RemindersScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               ChoiceChip(
                 label: Text('Smart Alerts (${widget.smartAlerts.length})', style: const TextStyle(fontSize: 12)),
                 selected: _tab == 'alerts',
                 onSelected: (_) => setState(() => _tab = 'alerts'),
               ),
-              const SizedBox(width: 8),
               ChoiceChip(
                 label: Text('Custom (${_custom.length})', style: const TextStyle(fontSize: 12)),
                 selected: _tab == 'custom',
                 onSelected: (_) => setState(() => _tab = 'custom'),
+              ),
+              ChoiceChip(
+                label: const Text('Schedule', style: TextStyle(fontSize: 12)),
+                selected: _tab == 'schedule',
+                onSelected: (_) => setState(() => _tab = 'schedule'),
               ),
             ],
           ),
@@ -270,6 +282,59 @@ class _RemindersScreenState extends State<RemindersScreen> {
                       );
                     }).toList(),
                   )
+          else if (_tab == 'schedule')
+            ObsidianGroup(
+              children: [
+                SwitchListTile(
+                  title: const Text('Morning kickoff · 8:00 AM', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('Plan #1 task & check habits', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  value: _prefs.morningKickoff,
+                  onChanged: (v) => _updatePrefs(_prefs.copyWith(morningKickoff: v)),
+                ),
+                SwitchListTile(
+                  title: const Text('Midday focus check · 2:00 PM', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('Gentle nudge for a 25m sprint', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  value: _prefs.afternoonFocus,
+                  onChanged: (v) => _updatePrefs(_prefs.copyWith(afternoonFocus: v)),
+                ),
+                SwitchListTile(
+                  title: const Text('Evening expense check · 8:00 PM', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('Background reminder to log spend', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  value: _prefs.eveningFinance,
+                  onChanged: (v) => _updatePrefs(_prefs.copyWith(eveningFinance: v)),
+                ),
+                SwitchListTile(
+                  title: const Text('Night wind-down · 9:30 PM', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('20s energy, win & tomorrow #1', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  value: _prefs.nightWindDown,
+                  onChanged: (v) => _updatePrefs(_prefs.copyWith(nightWindDown: v)),
+                ),
+                SwitchListTile(
+                  title: const Text('Weekly Review · Sun 7:00 PM', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('Week-over-week trends & carry forward', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  value: _prefs.weeklyReview,
+                  onChanged: (v) => _updatePrefs(_prefs.copyWith(weeklyReview: v)),
+                ),
+                SwitchListTile(
+                  title: const Text('Persistent daily transaction', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('Pinned until 1 tx is logged today', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  value: _prefs.persistentDailyTx,
+                  onChanged: (v) => _updatePrefs(_prefs.copyWith(persistentDailyTx: v)),
+                ),
+                SwitchListTile(
+                  title: const Text('Persistent focus timer', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('Mirrors active task in shade', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  value: _prefs.persistentActiveFocus,
+                  onChanged: (v) => _updatePrefs(_prefs.copyWith(persistentActiveFocus: v)),
+                ),
+                SwitchListTile(
+                  title: const Text('Smart alerts', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('Overdue tasks, pending habits & bills', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  value: _prefs.smartAlerts,
+                  onChanged: (v) => _updatePrefs(_prefs.copyWith(smartAlerts: v)),
+                ),
+              ],
+            )
           else if (_custom.isEmpty)
             const ObsidianEmpty(
               icon: Icons.alarm_add_rounded,
