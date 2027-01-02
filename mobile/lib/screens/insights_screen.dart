@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
+import '../state/active_focus.dart';
 import '../theme.dart';
 import 'reminders_screen.dart';
 
@@ -851,6 +852,17 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                             ),
+                          ),
+                          IconButton(
+                            tooltip: 'Focus now',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              ActiveFocusController.instance.start(
+                                title: '${t['title']}',
+                                taskId: id,
+                              );
+                            },
+                            icon: const Icon(Icons.play_arrow_rounded, size: 18, color: Obsidian.accent),
                           ),
                           Text(
                             overdue ? 'overdue' : '${t['priority']}',

@@ -11,6 +11,7 @@ import 'screens/learning_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/more_screen.dart';
 import 'screens/review_screen.dart';
+import 'widgets/active_focus_banner.dart';
 import 'screens/tasks_screen.dart';
 import 'theme.dart';
 
@@ -215,11 +216,18 @@ class _HomeShellState extends State<_HomeShell> {
         if (!didPop && _index != 0) _select(0);
       },
       child: Scaffold(
-        body: IndexedStack(
-          index: _index,
+        body: Column(
           children: [
-            for (var i = 0; i < screens.length; i++)
-              _visited.contains(i) ? screens[i] : const SizedBox.shrink(),
+            Expanded(
+              child: IndexedStack(
+                index: _index,
+                children: [
+                  for (var i = 0; i < screens.length; i++)
+                    _visited.contains(i) ? screens[i] : const SizedBox.shrink(),
+                ],
+              ),
+            ),
+            ActiveFocusBanner(api: widget.api, onUnauthorized: widget.onUnauthorized),
           ],
         ),
         bottomNavigationBar: NavigationBar(
