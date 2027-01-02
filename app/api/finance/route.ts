@@ -138,9 +138,9 @@ export async function POST(request: NextRequest) {
     const description = typeof body?.description === "string" ? body.description.trim() : "";
     if (!(amount > 0)) return NextResponse.json({ error: "Amount must be greater than 0" }, { status: 400 });
     const [row] = await sql`
-      INSERT INTO finance (user_id, type, category, amount, source, description)
-      VALUES (${user.id}, ${type}, ${category}, ${amount}, ${source}, ${description})
-      RETURNING id, type, category, amount, source, description
+      INSERT INTO finance (user_id, type, category, amount, source, description, exclude_from_stats)
+      VALUES (${user.id}, ${type}, ${category}, ${amount}, ${source}, ${description}, ${type === 'expense' && body?.excludeFromStats === true})
+      RETURNING id, type, category, amount, source, description, exclude_from_stats
     `;
     return NextResponse.json({ id: String(row.id), type: String(row.type), category: String(row.category), amount: Number(row.amount), source: String(row.source ?? ""), description: String(row.description ?? ""), excludeFromStats: Boolean(row.exclude_from_stats) }, { status: 201 });
   }
