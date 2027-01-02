@@ -9,6 +9,7 @@ import { clearCache, readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { ConfirmProvider } from "./confirm-dialog";
+import { RemindersCenter } from "./reminders-panel";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Today", key: "1" },
@@ -176,6 +177,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </nav>
         <div className="hidden border-t border-border p-3 lg:block">
+          <div className="mb-1">
+            <RemindersCenter />
+          </div>
           <button
             type="button"
             onClick={() => {

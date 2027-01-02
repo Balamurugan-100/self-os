@@ -55,7 +55,45 @@ function writeCheckIn(dateKey: string, entry: DailyCheckIn) {
   } catch {}
 }
 
+interface IntelligenceData {
+  spendForecast: {
+    projectedMonthTotal: number;
+    dailyBurnRate: number;
+    lastMonthTotal: number;
+    deltaPct: number | null;
+    daysElapsed: number;
+    daysRemaining: number;
+    safeDailyBudget: number | null;
+    confidence: "low" | "medium" | "high";
+  };
+  anomalies: { date: string; amount: number; baselineMean: number; zScore: number }[];
+  focusPattern: {
+    primeWindow: string;
+    primeWindowMinutes: number;
+    primeAvgSession: number;
+    bestWeekday: string;
+    consistencyScore: number;
+    windows: { label: string; minutes: number; pct: number }[];
+  };
+  habitRisks: {
+    id: string;
+    name: string;
+    streak: number;
+    completionProb: number;
+    risk: "high" | "medium" | "low";
+    reason: string;
+  }[];
+  momentumTrend: {
+    direction: "accelerating" | "steady" | "slipping";
+    slope: number;
+    deltaPct: number;
+    label: string;
+  };
+  recommendedAction: { title: string; reason: string; href: string; label: string } | null;
+}
+
 interface DashboardData {
+  intelligence?: IntelligenceData;
   summary?: {
     dayScore: number;
     completedTasksToday: number;
@@ -638,6 +676,137 @@ export default function Dashboard() {
             </Link>
           ))}
         </div>
+      )}
+
+      {/* SelfOS Statistical Intelligence (pure TS on Vercel, zero GPU/AI) */}
+      {data.intelligence && (
+        <Card className="border-[#7b7bff]/25">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <span>Smart Forecast & Signals</span>
+                <span className="rounded-full bg-[#7b7bff]/15 px-2 py-0.5 text-[10px] font-medium text-[#a5a5ff]">
+                  Statistical Engine
+                </span>
+              </CardTitle>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {data.intelligence.momentumTrend.label}
+                {data.intelligence.momentumTrend.deltaPct !== 0
+                  ? ` (${data.intelligence.momentumTrend.deltaPct > 0 ? "+" : ""}${data.intelligence.momentumTrend.deltaPct}% vs prior 7d)`
+                  : ""}
+              </p>
+            </div>
+            {data.intelligence.recommendedAction && (
+              <Link href={data.intelligence.recommendedAction.href}>
+                <Button size="sm" variant="outline" className="border-[#7b7bff]/40 text-xs">
+                  {data.intelligence.recommendedAction.label}: {data.intelligence.recommendedAction.title} →
+                </Button>
+              </Link>
+            )}
+          </CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-3">
+            {/* Spend Forecast + Anomalies */}
+            <div className="space-y-2 rounded-xl border border-border bg-secondary/20 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Spend Forecast
+                </span>
+                <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  {data.intelligence.spendForecast.confidence} conf
+                </span>
+              </div>
+              <p className="text-xl font-bold tabular-nums">
+                {fmt(data.intelligence.spendForecast.projectedMonthTotal)}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Burn {fmt(data.intelligence.spendForecast.dailyBurnRate)}/day
+                {data.intelligence.spendForecast.deltaPct !== null && (
+                  <span
+                    className={cn(
+                      "ml-1.5 font-medium",
+                      data.intelligence.spendForecast.deltaPct > 10 ? "text-red-400" : "text-emerald-400"
+                    )}
+                  >
+                    ({data.intelligence.spendForecast.deltaPct > 0 ? "+" : ""}
+                    {data.intelligence.spendForecast.deltaPct}% vs last mo)
+                  </span>
+                )}
+              </p>
+              {data.intelligence.spendForecast.safeDailyBudget !== null && (
+                <p className="text-xs text-emerald-400/90">
+                  Safe budget: {fmt(data.intelligence.spendForecast.safeDailyBudget)}/day ({data.intelligence.spendForecast.daysRemaining}d left)
+                </p>
+              )}
+              {data.intelligence.anomalies.length > 0 && (
+                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300">
+                  Spike detected ({data.intelligence.anomalies[0].zScore}σ) on {data.intelligence.anomalies[0].date}
+                </p>
+              )}
+            </div>
+
+            {/* Focus Prime Window */}
+            <div className="space-y-2 rounded-xl border border-border bg-secondary/20 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Prime Focus
+                </span>
+                <span className="text-[11px] tabular-nums text-muted-foreground">
+                  {data.intelligence.focusPattern.consistencyScore}% consistent
+                </span>
+              </div>
+              <p className="text-xl font-bold">{data.intelligence.focusPattern.primeWindow}</p>
+              <p className="text-xs text-muted-foreground">
+                Best day: {data.intelligence.focusPattern.bestWeekday}
+                {data.intelligence.focusPattern.primeAvgSession > 0
+                  ? ` · avg ${data.intelligence.focusPattern.primeAvgSession}m`
+                  : ""}
+              </p>
+              <div className="grid grid-cols-4 gap-1.5 pt-1">
+                {data.intelligence.focusPattern.windows.map((w) => (
+                  <div key={w.label} className="space-y-1">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
+                      <div className="h-full rounded-full bg-[#7b7bff]" style={{ width: `${w.pct}%` }} />
+                    </div>
+                    <p className="truncate text-[10px] text-muted-foreground">{w.label.slice(0, 3)}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Habit Churn / Streak Risk */}
+            <div className="space-y-2 rounded-xl border border-border bg-secondary/20 p-3.5">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Habit Predictions
+              </span>
+              {data.intelligence.habitRisks.length === 0 ? (
+                <p className="pt-2 text-xs text-emerald-400">All habits completed or on solid track today.</p>
+              ) : (
+                <div className="space-y-2 pt-0.5">
+                  {data.intelligence.habitRisks.slice(0, 3).map((hr) => (
+                    <div key={hr.id} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate font-medium">{hr.name}</span>
+                        <span
+                          className={cn(
+                            "shrink-0 tabular-nums text-[11px] font-medium",
+                            hr.risk === "high"
+                              ? "text-red-400"
+                              : hr.risk === "medium"
+                                ? "text-amber-400"
+                                : "text-emerald-400"
+                          )}
+                        >
+                          {hr.completionProb}%
+                        </span>
+                      </div>
+                      <p className="truncate text-[10.5px] text-muted-foreground">{hr.reason}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* Quick Capture */}
