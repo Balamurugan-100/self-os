@@ -1,18 +1,23 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../api/api_client.dart';
 import '../theme.dart';
 
 const _mobileRemindersKey = 'selfos_custom_reminders_v1';
 
 class RemindersScreen extends StatefulWidget {
+  final ApiClient api;
   final List<Map<String, dynamic>> smartAlerts;
   final void Function(String href) onNavigateHref;
+  final VoidCallback onChanged;
 
   const RemindersScreen({
     super.key,
+    required this.api,
     required this.smartAlerts,
     required this.onNavigateHref,
+    required this.onChanged,
   });
 
   @override
@@ -21,7 +26,34 @@ class RemindersScreen extends StatefulWidget {
 
 class _RemindersScreenState extends State<RemindersScreen> {
   List<Map<String, dynamic>> _custom = [];
+  final Set<String> _completedAlertIds = {};
   String _tab = 'alerts';
+
+  Future<void> _completeAlert(Map<String, dynamic> alert) async {
+    final targetType = '${alert['targetType'] ?? ''}';
+    final targetId = '${alert['targetId'] ?? ''}';
+    if (targetId.isEmpty) return;
+    try {
+      if (targetType == 'task') {
+        await widget.api.patch('/api/tasks/$targetId', {'completed': true});
+      } else if (targetType == 'habit') {
+        await widget.api.post('/api/habits/$targetId/toggle', {'date': toDateKey(DateTime.now())});
+      }
+      if (mounted) {
+        setState(() => _completedAlertIds.add('${alert['id']}'));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Marked complete')),
+        );
+      }
+      widget.onChanged();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update: $e')),
+        );
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -163,15 +195,20 @@ class _RemindersScreenState extends State<RemindersScreen> {
           ),
           const SizedBox(height: 16),
           if (_tab == 'alerts')
-            widget.smartAlerts.isEmpty
+            widget.smartAlerts.where((a) => !_completedAlertIds.contains('${a['id']}')).isEmpty
                 ? const ObsidianEmpty(
                     icon: Icons.notifications_none_rounded,
                     title: 'All caught up',
                     subtitle: 'No active smart alerts right now.',
                   )
                 : ObsidianGroup(
-                    children: widget.smartAlerts.map((a) {
+                    children: widget.smartAlerts
+                        .where((a) => !_completedAlertIds.contains('${a['id']}'))
+                        .map((a) {
                       final sev = '${a['severity'] ?? 'low'}';
+                      final targetType = '${a['targetType'] ?? ''}';
+                      final targetId = '${a['targetId'] ?? ''}';
+                      final canComplete = targetId.isNotEmpty && (targetType == 'task' || targetType == 'habit');
                       final dotColor = sev == 'high'
                           ? Obsidian.coral
                           : sev == 'medium'
@@ -202,7 +239,13 @@ class _RemindersScreenState extends State<RemindersScreen> {
                                   ],
                                 ),
                               ),
-                              const Icon(Icons.chevron_right_rounded, size: 18, color: Obsidian.inkMuted),
+                              if (canComplete)
+                                TextButton(
+                                  onPressed: () => _completeAlert(a),
+                                  child: const Text('Done', style: TextStyle(fontSize: 12, color: Obsidian.mint)),
+                                )
+                              else
+                                const Icon(Icons.chevron_right_rounded, size: 18, color: Obsidian.inkMuted),
                             ],
                           ),
                         ),
@@ -243,6 +286,20 @@ class _RemindersScreenState extends State<RemindersScreen> {
                             ),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'Mark done',
+                        icon: const Icon(Icons.check_circle_outline_rounded, size: 18, color: Obsidian.mint),
+                        onPressed: () {
+                          setState(() {
+                            r['lastFiredDate'] = toDateKey(DateTime.now());
+                            if (r['repeat'] == 'once') r['enabled'] = false;
+                          });
+                          _saveCustom();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Completed "${r['title']}"')),
+                          );
+                        },
                       ),
                       Switch(
                         value: enabled,

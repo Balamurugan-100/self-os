@@ -373,8 +373,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => RemindersScreen(
+          api: widget.api,
           smartAlerts: smartAlerts,
           onNavigateHref: _navigateForHref,
+          onChanged: () => _load(silent: true),
         ),
       ),
     );
