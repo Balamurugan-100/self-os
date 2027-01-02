@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
       ORDER BY created_at DESC
     `,
     sql`
-      SELECT id, topic_id, title, status, notes, resource_url, updated_at
+      SELECT id, topic_id, title, description, status, notes, resource_url, updated_at
       FROM learning_blocks
       WHERE user_id = ${user.id}
       ORDER BY created_at ASC
@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
       id: String(b.id),
       topicId,
       title: String(b.title),
+      description: String(b.description ?? ""),
       status: String(b.status),
       notes: String(b.notes ?? ""),
       resourceUrl: String(b.resource_url ?? ""),
@@ -85,19 +86,21 @@ export async function POST(request: NextRequest) {
     if (!topic) return NextResponse.json({ error: "Topic not found" }, { status: 404 });
 
     const status = typeof body?.status === "string" && VALID_STATUSES.has(body.status) ? body.status : "to_learn";
+    const description = typeof body?.description === "string" ? body.description.trim() : "";
     const notes = typeof body?.notes === "string" ? body.notes : "";
     const resourceUrl = typeof body?.resourceUrl === "string" ? body.resourceUrl.trim() : "";
 
     const [row] = await sql`
-      INSERT INTO learning_blocks (topic_id, user_id, title, status, notes, resource_url)
-      VALUES (${topicId}, ${user.id}, ${title}, ${status}, ${notes}, ${resourceUrl})
-      RETURNING id, topic_id, title, status, notes, resource_url, updated_at
+      INSERT INTO learning_blocks (topic_id, user_id, title, description, status, notes, resource_url)
+      VALUES (${topicId}, ${user.id}, ${title}, ${description}, ${status}, ${notes}, ${resourceUrl})
+      RETURNING id, topic_id, title, description, status, notes, resource_url, updated_at
     `;
     return NextResponse.json(
       {
         id: String(row.id),
         topicId: String(row.topic_id),
         title: String(row.title),
+        description: String(row.description ?? ""),
         status: String(row.status),
         notes: String(row.notes ?? ""),
         resourceUrl: String(row.resource_url ?? ""),
@@ -123,28 +126,30 @@ export async function PATCH(request: NextRequest) {
 
   if (kind === "block") {
     const [existing] = await sql`
-      SELECT id, title, status, notes, resource_url
+      SELECT id, title, description, status, notes, resource_url
       FROM learning_blocks
       WHERE id = ${id} AND user_id = ${user.id}
     `;
     if (!existing) return NextResponse.json({ error: "Block not found" }, { status: 404 });
 
     const title = typeof body?.title === "string" && body.title.trim() ? body.title.trim() : String(existing.title);
+    const description = typeof body?.description === "string" ? body.description.trim() : String(existing.description ?? "");
     const status = typeof body?.status === "string" && VALID_STATUSES.has(body.status) ? body.status : String(existing.status);
     const notes = typeof body?.notes === "string" ? body.notes : String(existing.notes ?? "");
     const resourceUrl = typeof body?.resourceUrl === "string" ? body.resourceUrl.trim() : String(existing.resource_url ?? "");
 
     const [row] = await sql`
       UPDATE learning_blocks
-      SET title = ${title}, status = ${status}, notes = ${notes}, resource_url = ${resourceUrl}, updated_at = NOW()
+      SET title = ${title}, description = ${description}, status = ${status}, notes = ${notes}, resource_url = ${resourceUrl}, updated_at = NOW()
       WHERE id = ${id} AND user_id = ${user.id}
-      RETURNING id, topic_id, title, status, notes, resource_url, updated_at
+      RETURNING id, topic_id, title, description, status, notes, resource_url, updated_at
     `;
 
     return NextResponse.json({
       id: String(row.id),
       topicId: String(row.topic_id),
       title: String(row.title),
+      description: String(row.description ?? ""),
       status: String(row.status),
       notes: String(row.notes ?? ""),
       resourceUrl: String(row.resource_url ?? ""),

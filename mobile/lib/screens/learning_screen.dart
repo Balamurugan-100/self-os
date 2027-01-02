@@ -101,6 +101,7 @@ class _LearningScreenState extends State<LearningScreen> {
 
   Future<void> _addBlock(String topicId) async {
     final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
     final urlCtrl = TextEditingController();
     String status = 'learning';
 
@@ -118,6 +119,8 @@ class _LearningScreenState extends State<LearningScreen> {
               const Text('New block', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
               const SizedBox(height: 14),
               TextField(controller: titleCtrl, autofocus: true, decoration: const InputDecoration(hintText: 'Sub-concept (e.g., DNS, TCP/IP)')),
+              const SizedBox(height: 12),
+              TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(hintText: 'What to learn (description, optional)')),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: status,
@@ -140,6 +143,7 @@ class _LearningScreenState extends State<LearningScreen> {
                     'kind': 'block',
                     'topicId': topicId,
                     'title': titleCtrl.text.trim(),
+                    'description': descCtrl.text.trim(),
                     'status': status,
                     'resourceUrl': urlCtrl.text.trim(),
                   });
@@ -155,6 +159,7 @@ class _LearningScreenState extends State<LearningScreen> {
   }
 
   Future<void> _editBlock(Map<String, dynamic> block) async {
+    final descCtrl = TextEditingController(text: '${block['description'] ?? ''}');
     final notesCtrl = TextEditingController(text: '${block['notes'] ?? ''}');
     final urlCtrl = TextEditingController(text: '${block['resourceUrl'] ?? ''}');
     String status = '${block['status'] ?? 'learning'}';
@@ -185,9 +190,15 @@ class _LearningScreenState extends State<LearningScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Description', hintText: 'What to learn in this block...'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
                   controller: notesCtrl,
                   maxLines: 7,
-                  decoration: const InputDecoration(hintText: 'Write what you learned...'),
+                  decoration: const InputDecoration(labelText: 'Notes', hintText: 'Write what you learned...'),
                 ),
                 const SizedBox(height: 12),
                 TextField(controller: urlCtrl, decoration: const InputDecoration(hintText: 'Link (optional)')),
@@ -210,6 +221,7 @@ class _LearningScreenState extends State<LearningScreen> {
                           await widget.api.patch('/api/learning', {
                             'kind': 'block',
                             'id': '${block['id']}',
+                            'description': descCtrl.text.trim(),
                             'status': status,
                             'notes': notesCtrl.text,
                             'resourceUrl': urlCtrl.text.trim(),
@@ -288,6 +300,7 @@ class _LearningScreenState extends State<LearningScreen> {
                               ObsidianGroup(
                                 children: blocks.map((b) {
                                   final status = '${b['status'] ?? 'to_learn'}';
+                                  final desc = '${b['description'] ?? ''}'.trim();
                                   final notes = '${b['notes'] ?? ''}'.trim();
                                   return GestureDetector(
                                     behavior: HitTestBehavior.opaque,
@@ -303,7 +316,11 @@ class _LearningScreenState extends State<LearningScreen> {
                                                 Text('${b['title']}', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
                                                 const SizedBox(height: 3),
                                                 Text(
-                                                  notes.isNotEmpty ? notes : 'Add notes...',
+                                                  desc.isNotEmpty
+                                                      ? desc
+                                                      : notes.isNotEmpty
+                                                          ? notes
+                                                          : 'Add description or notes...',
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
                                                   style: const TextStyle(fontSize: 12.5, color: Obsidian.inkMuted),

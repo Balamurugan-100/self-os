@@ -16,6 +16,7 @@ interface LearningBlock {
   id: string;
   topicId: string;
   title: string;
+  description: string;
   status: BlockStatus;
   notes: string;
   resourceUrl: string;
@@ -48,6 +49,7 @@ export default function LearningPage() {
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(cachedTopics?.[0]?.id ?? null);
   const [statusFilter, setStatusFilter] = useState<BlockStatus | "all">("all");
   const [expandedBlockId, setExpandedBlockId] = useState<string | null>(null);
+  const [draftDescs, setDraftDescs] = useState<Record<string, string>>({});
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
   const [draftUrls, setDraftUrls] = useState<Record<string, string>>({});
   const [savedBlockId, setSavedBlockId] = useState<string | null>(null);
@@ -62,6 +64,7 @@ export default function LearningPage() {
 
   const [showBlockForm, setShowBlockForm] = useState(false);
   const [blockTitle, setBlockTitle] = useState("");
+  const [blockDesc, setBlockDesc] = useState("");
   const [blockStatus, setBlockStatus] = useState<BlockStatus>("learning");
   const [blockUrl, setBlockUrl] = useState("");
 
@@ -174,12 +177,14 @@ export default function LearningPage() {
 
     const topicId = activeTopic.id;
     const titleVal = blockTitle.trim();
+    const descVal = blockDesc.trim();
     const urlVal = blockUrl.trim();
     const tempId = `temp-${Date.now()}`;
     const optimistic: LearningBlock = {
       id: tempId,
       topicId,
       title: titleVal,
+      description: descVal,
       status: blockStatus,
       notes: "",
       resourceUrl: urlVal,
@@ -190,9 +195,11 @@ export default function LearningPage() {
       prev.map((t) => (t.id === topicId ? { ...t, blocks: [...t.blocks, optimistic] } : t))
     );
     setExpandedBlockId(tempId);
+    setDraftDescs((prev) => ({ ...prev, [tempId]: descVal }));
     setDraftNotes((prev) => ({ ...prev, [tempId]: "" }));
     setDraftUrls((prev) => ({ ...prev, [tempId]: urlVal }));
     setBlockTitle("");
+    setBlockDesc("");
     setBlockUrl("");
     setShowBlockForm(false);
 
@@ -205,6 +212,7 @@ export default function LearningPage() {
           kind: "block",
           topicId,
           title: titleVal,
+          description: descVal,
           status: blockStatus,
           resourceUrl: urlVal,
         }),
@@ -217,6 +225,7 @@ export default function LearningPage() {
         )
       );
       setExpandedBlockId((cur) => (cur === tempId ? created.id : cur));
+      setDraftDescs((prev) => ({ ...prev, [created.id]: prev[tempId] ?? created.description }));
       setDraftNotes((prev) => ({ ...prev, [created.id]: prev[tempId] ?? "" }));
       setDraftUrls((prev) => ({ ...prev, [created.id]: prev[tempId] ?? created.resourceUrl }));
     } catch {
@@ -229,7 +238,7 @@ export default function LearningPage() {
     }
   }
 
-  async function updateBlock(block: LearningBlock, patch: Partial<Pick<LearningBlock, "status" | "notes" | "resourceUrl">>) {
+  async function updateBlock(block: LearningBlock, patch: Partial<Pick<LearningBlock, "description" | "status" | "notes" | "resourceUrl">>) {
     setError(null);
     const res = await fetch("/api/learning", {
       method: "PATCH",
@@ -249,7 +258,7 @@ export default function LearningPage() {
           : t
       )
     );
-    if (patch.notes !== undefined || patch.resourceUrl !== undefined) {
+    if (patch.description !== undefined || patch.notes !== undefined || patch.resourceUrl !== undefined) {
       setSavedBlockId(updated.id);
       setTimeout(() => setSavedBlockId((cur) => (cur === updated.id ? null : cur)), 1500);
     }
@@ -284,6 +293,7 @@ export default function LearningPage() {
       return;
     }
     setExpandedBlockId(block.id);
+    setDraftDescs((prev) => ({ ...prev, [block.id]: prev[block.id] ?? block.description ?? "" }));
     setDraftNotes((prev) => ({ ...prev, [block.id]: prev[block.id] ?? block.notes }));
     setDraftUrls((prev) => ({ ...prev, [block.id]: prev[block.id] ?? block.resourceUrl }));
   }
@@ -438,6 +448,13 @@ export default function LearningPage() {
                         placeholder="Link (optional)"
                       />
                       <div className="sm:col-span-3">
+                        <Input
+                          value={blockDesc}
+                          onChange={(e) => setBlockDesc(e.target.value)}
+                          placeholder="What to learn in this block (description, optional)"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
                         <Button type="submit" size="sm">Save Block</Button>
                       </div>
                     </form>
@@ -483,6 +500,7 @@ export default function LearningPage() {
                 <div className="space-y-3">
                   {visibleBlocks.map((block) => {
                     const expanded = expandedBlockId === block.id;
+                    const descValue = draftDescs[block.id] ?? block.description ?? "";
                     const noteValue = draftNotes[block.id] ?? block.notes;
                     const urlValue = draftUrls[block.id] ?? block.resourceUrl;
 
@@ -493,14 +511,19 @@ export default function LearningPage() {
                             <button
                               type="button"
                               onClick={() => toggleExpand(block)}
-                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                              className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 text-left"
                             >
-                              <span className="truncate text-sm font-medium">{block.title}</span>
-                              <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", STATUS_COLORS[block.status])}>
-                                {STATUS_LABELS[block.status]}
-                              </span>
-                              {block.notes.trim() && !expanded && (
-                                <span className="hidden text-xs text-muted-foreground sm:inline">· Has notes</span>
+                              <div className="flex w-full min-w-0 items-center gap-2">
+                                <span className="truncate text-sm font-medium">{block.title}</span>
+                                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", STATUS_COLORS[block.status])}>
+                                  {STATUS_LABELS[block.status]}
+                                </span>
+                                {block.notes.trim() && !expanded && (
+                                  <span className="hidden text-xs text-muted-foreground sm:inline">· Has notes</span>
+                                )}
+                              </div>
+                              {block.description && !expanded && (
+                                <span className="line-clamp-1 text-xs text-muted-foreground">{block.description}</span>
                               )}
                             </button>
                             <div className="flex shrink-0 items-center gap-2">
@@ -525,6 +548,14 @@ export default function LearningPage() {
 
                           {expanded && (
                             <div className="space-y-3 border-t border-border pt-3">
+                              <div>
+                                <label className="mb-1 block text-xs font-medium text-muted-foreground">Description (what to learn)</label>
+                                <Input
+                                  value={descValue}
+                                  onChange={(e) => setDraftDescs((prev) => ({ ...prev, [block.id]: e.target.value }))}
+                                  placeholder="Outline what to cover in this block..."
+                                />
+                              </div>
                               <div>
                                 <label className="mb-1 block text-xs font-medium text-muted-foreground">Notes</label>
                                 <textarea
@@ -559,9 +590,9 @@ export default function LearningPage() {
                               <div className="flex items-center gap-3">
                                 <Button
                                   size="sm"
-                                  onClick={() => updateBlock(block, { notes: noteValue, resourceUrl: urlValue })}
+                                  onClick={() => updateBlock(block, { description: descValue, notes: noteValue, resourceUrl: urlValue })}
                                 >
-                                  Save Notes
+                                  Save Block
                                 </Button>
                                 {savedBlockId === block.id && (
                                   <span className="text-xs font-medium text-emerald-400">Saved</span>
