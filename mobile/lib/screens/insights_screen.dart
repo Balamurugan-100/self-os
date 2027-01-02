@@ -484,6 +484,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final momentumTrend = Map<String, dynamic>.from((intel['momentumTrend'] ?? {}) as Map);
     final anomalies = (intel['anomalies'] as List?) ?? [];
     final habitRisks = (intel['habitRisks'] as List?) ?? [];
+    final correlations = (intel['correlations'] as List?) ?? [];
+    final recommendedAction = intel['recommendedAction'] is Map
+        ? Map<String, dynamic>.from(intel['recommendedAction'] as Map)
+        : null;
+    final safeDailyBudget = forecast['safeDailyBudget'] as num?;
+    final forecastDeltaPct = forecast['deltaPct'] as num?;
 
     final tasks = Map<String, dynamic>.from((data['tasks'] ?? {}) as Map);
     final focus = Map<String, dynamic>.from((data['focus'] ?? {}) as Map);
@@ -729,6 +735,18 @@ class _InsightsScreenState extends State<InsightsScreen> {
                       formatInr((forecast['projectedMonthTotal'] as num?) ?? 0, hidden: _hideFinance, compact: true),
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, fontFeatures: Obsidian.mono),
                     ),
+                    if (forecastDeltaPct != null || safeDailyBudget != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          if (forecastDeltaPct != null)
+                            '${forecastDeltaPct > 0 ? '+' : ''}$forecastDeltaPct% vs last mo',
+                          if (safeDailyBudget != null)
+                            'Safe ${formatInr(safeDailyBudget, hidden: _hideFinance, compact: true)}/day',
+                        ].join(' · '),
+                        style: const TextStyle(fontSize: 11.5, color: Obsidian.mint),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Text(
                       '${momentumTrend['label'] ?? ''}',
@@ -800,6 +818,63 @@ class _InsightsScreenState extends State<InsightsScreen> {
                     ),
                   );
                 }),
+              if (correlations.isNotEmpty)
+                ...correlations.take(2).map((raw) {
+                  final c = Map<String, dynamic>.from(raw as Map);
+                  final pos = '${c['direction']}' == 'positive';
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          pos ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+                          size: 16,
+                          color: pos ? Obsidian.mint : Obsidian.amber,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${c['title']}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                              Text('${c['detail']}', style: const TextStyle(fontSize: 11, color: Obsidian.inkMuted)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              if (recommendedAction != null)
+                InkWell(
+                  onTap: () => _navigateForHref('${recommendedAction['href'] ?? ''}'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.bolt_rounded, size: 17, color: Obsidian.accent),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${recommendedAction['title'] ?? ''}',
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                              ),
+                              Text(
+                                '${recommendedAction['reason'] ?? ''}',
+                                style: const TextStyle(fontSize: 11, color: Obsidian.inkMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, size: 18, color: Obsidian.inkMuted),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 22),
