@@ -47,13 +47,19 @@ export interface MomentumTrend {
 
 export interface SmartReminder {
   id: string;
-  kind: "bill" | "overdue" | "streak" | "anomaly" | "focus" | "checkin";
+  kind: "bill" | "overdue" | "streak" | "anomaly" | "focus" | "checkin" | "budget";
   severity: "high" | "medium" | "low";
   title: string;
   detail: string;
   href: string;
   targetType?: "task" | "habit";
   targetId?: string;
+}
+
+export interface ComebackState {
+  active: boolean;
+  daysQuiet: number;
+  message: string;
 }
 
 export interface CorrelationInsight {
@@ -72,6 +78,7 @@ export interface IntelligenceReport {
   habitRisks: HabitRisk[];
   momentumTrend: MomentumTrend;
   correlations: CorrelationInsight[];
+  comeback: ComebackState;
   recommendedAction: { title: string; reason: string; href: string; label: string } | null;
   reminders: SmartReminder[];
 }
@@ -435,6 +442,7 @@ export function buildIntelligenceReport(params: {
   overdueTasks: { id?: string; title: string }[];
   upcomingRecurring: { name: string; amount: number; daysUntil: number }[];
   todayFocusMinutes: number;
+  budgets?: { category: string; allocated: number; spent: number; pct: number }[];
 }): IntelligenceReport {
   const spendForecast = forecastMonthlySpend({
     todayKey: params.todayKey,
@@ -511,6 +519,16 @@ export function buildIntelligenceReport(params: {
       href: "/finance",
     });
   }
+  for (const b of (params.budgets ?? []).filter((x) => x.pct >= 80).slice(0, 2)) {
+    reminders.push({
+      id: `budget-${b.category.toLowerCase()}-${params.todayKey}`,
+      kind: "budget",
+      severity: b.pct >= 100 ? "high" : "medium",
+      title: `${b.category} budget at ${b.pct}%`,
+      detail: b.pct >= 100 ? "Over monthly cap — review spend" : "Approaching monthly cap",
+      href: "/finance",
+    });
+  }
   if (params.todayFocusMinutes < 25) {
     reminders.push({
       id: `focus-start-${params.todayKey}`,
@@ -568,6 +586,25 @@ export function buildIntelligenceReport(params: {
     dailyExpenses: params.dailyExpenses,
   });
 
+  // Gentle Comeback Mode: if 2+ consecutive days had 0 focus and 0 habits
+  let daysQuiet = 0;
+  for (let i = 0; i < 14; i++) {
+    const dk = addDays(params.todayKey, -i);
+    const hasFocus = (params.dailyFocusMinutes.get(dk) ?? 0) > 0;
+    const hasHabit = (params.dailyHabitCounts.get(dk) ?? 0) > 0;
+    if (hasFocus || hasHabit) break;
+    daysQuiet++;
+  }
+  const hasAnyHistory = params.dailyFocusMinutes.size > 0 || params.dailyHabitCounts.size > 0;
+  const comeback: ComebackState =
+    hasAnyHistory && daysQuiet >= 2
+      ? {
+          active: true,
+          daysQuiet,
+          message: `Been quiet for ${daysQuiet} days — no guilt. Pick just 1 tiny win to restart.`,
+        }
+      : { active: false, daysQuiet: 0, message: "" };
+
   return {
     generatedAt: new Date().toISOString(),
     spendForecast,
@@ -576,6 +613,7 @@ export function buildIntelligenceReport(params: {
     habitRisks: habitRisks.slice(0, 4),
     momentumTrend,
     correlations,
+    comeback,
     recommendedAction,
     reminders,
   };

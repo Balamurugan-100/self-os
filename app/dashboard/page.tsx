@@ -97,6 +97,11 @@ interface IntelligenceData {
     strength: number;
     direction: "positive" | "negative";
   }[];
+  comeback?: {
+    active: boolean;
+    daysQuiet: number;
+    message: string;
+  };
   recommendedAction: { title: string; reason: string; href: string; label: string } | null;
 }
 
@@ -674,6 +679,24 @@ export default function Dashboard() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Gentle Comeback Mode (anti-guilt restart after 2+ quiet days) */}
+      {data.intelligence?.comeback?.active && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+          <div>
+            <p className="text-sm font-semibold text-amber-200">Welcome back</p>
+            <p className="text-xs text-amber-100/80">{data.intelligence.comeback.message}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => handleQuickFocusLog(15)}>
+              +15m focus
+            </Button>
+            <Button size="sm" onClick={() => inputRef.current?.focus()}>
+              Pick 1 task
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Smart Daily Insights */}
       {insights.length > 0 && (

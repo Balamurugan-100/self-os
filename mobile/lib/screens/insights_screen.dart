@@ -488,6 +488,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final recommendedAction = intel['recommendedAction'] is Map
         ? Map<String, dynamic>.from(intel['recommendedAction'] as Map)
         : null;
+    final comeback = intel['comeback'] is Map
+        ? Map<String, dynamic>.from(intel['comeback'] as Map)
+        : null;
     final safeDailyBudget = forecast['safeDailyBudget'] as num?;
     final forecastDeltaPct = forecast['deltaPct'] as num?;
 
@@ -633,6 +636,43 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ],
           ),
         ),
+
+        // Gentle Comeback Mode (anti-guilt restart after 2+ quiet days)
+        if (comeback != null && comeback['active'] == true) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Obsidian.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Obsidian.amber.withValues(alpha: 0.45), width: 0.8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Welcome back', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Obsidian.amber)),
+                const SizedBox(height: 3),
+                Text('${comeback['message'] ?? ''}', style: const TextStyle(fontSize: 12, color: Obsidian.inkSecondary)),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: const Text('+15m focus', style: TextStyle(fontSize: 11.5)),
+                      onPressed: () => _quickLogFocus(15),
+                    ),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: const Text('Pick 1 task', style: TextStyle(fontSize: 11.5)),
+                      onPressed: _showQuickAddSheet,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
 
         // Smart Daily Insights strip
         if (insights.isNotEmpty) ...[

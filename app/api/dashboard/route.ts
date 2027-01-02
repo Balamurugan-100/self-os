@@ -78,6 +78,8 @@ export async function GET(request: NextRequest) {
     lastMonthExpenseRows,
     dailyExpenseRows,
     recent30TimeRows,
+    budgetRows,
+    monthCategorySpendRows,
   ] = await Promise.all([
     sql`
       SELECT id, title, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
@@ -209,6 +211,19 @@ export async function GET(request: NextRequest) {
         AND start_time::date >= ${monthLookbackKey}::date
         AND start_time::date <= ${todayKey}::date
     `,
+    sql`
+      SELECT category, allocated_amount
+      FROM budgets
+      WHERE user_id = ${user.id}
+    `.catch(() => []),
+    sql`
+      SELECT LOWER(category) AS cat, COALESCE(SUM(amount), 0) AS total
+      FROM finance
+      WHERE user_id = ${user.id}
+        AND type = 'expense'
+        AND date_trunc('month', date) = date_trunc('month', ${todayKey}::date)
+      GROUP BY LOWER(category)
+    `.catch(() => []),
   ]);
 
   const dueToday = tasks.filter((t) => !t.due_date || String(t.due_date) <= todayKey);
@@ -439,6 +454,22 @@ export async function GET(request: NextRequest) {
     dailyHabitCounts.set(dk, (dailyHabitCounts.get(dk) ?? 0) + 1);
   }
 
+  const monthSpendByCat = new Map<string, number>();
+  for (const r of monthCategorySpendRows) {
+    monthSpendByCat.set(String(r.cat), Number(r.total ?? 0));
+  }
+  const budgets = budgetRows.map((b) => {
+    const category = String(b.category);
+    const allocated = Number(b.allocated_amount ?? 0);
+    const spent = monthSpendByCat.get(category.toLowerCase()) ?? 0;
+    return {
+      category,
+      allocated,
+      spent,
+      pct: allocated > 0 ? Math.round((spent / allocated) * 100) : 0,
+    };
+  });
+
   const intelligence = buildIntelligenceReport({
     todayKey,
     monthExpense,
@@ -459,6 +490,7 @@ export async function GET(request: NextRequest) {
     overdueTasks: overdue.map((t) => ({ id: String(t.id), title: String(t.title) })),
     upcomingRecurring: upcomingRecurring.map((r) => ({ name: r.name, amount: r.amount, daysUntil: r.daysUntil })),
     todayFocusMinutes: todayMinutes,
+    budgets,
   });
 
   return NextResponse.json({
