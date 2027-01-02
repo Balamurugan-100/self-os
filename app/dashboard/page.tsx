@@ -1,28 +1,57 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
 import { PageSkeleton } from "../components/page-skeleton";
 import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
+interface DashboardInsight {
+  id: string;
+  tone: "danger" | "warn" | "good" | "info";
+  title: string;
+  detail: string;
+  href: string;
+  actionLabel: string;
+}
+
 interface DashboardData {
+  summary?: {
+    dayScore: number;
+    completedTasksToday: number;
+    focusTargetMinutes: number;
+    habitStreakDays: number;
+    breakdown: { habits: number; tasks: number; focus: number };
+  };
+  insights?: DashboardInsight[];
   tasks: {
     openCount: number;
     dueTodayCount: number;
     overdueCount: number;
+    completedTodayCount?: number;
     topDue: { id: string; title: string; priority: string; due: string; overdue: boolean }[];
   };
   focus: {
     todayMinutes: number;
     weekMinutes: number;
+    dailyTrend?: { date: string; label: string; minutes: number }[];
+    recentSessions?: { id: string; title: string; durationMinutes: number; category: string; startTime: string }[];
   };
   habits: {
     total: number;
     doneToday: number;
-    items: { id: string; name: string; category: string; doneToday: boolean }[];
+    streakDays?: number;
+    items: {
+      id: string;
+      name: string;
+      category: string;
+      doneToday: boolean;
+      streak?: number;
+      weekDots?: boolean[];
+    }[];
   };
   goals: {
     total: number;
@@ -42,6 +71,17 @@ interface DashboardData {
     monthlyRecurring: number;
     monthIncome: number;
     monthExpense: number;
+    todayIncome?: number;
+    todayExpense?: number;
+    upcomingRecurring?: {
+      id: string;
+      name: string;
+      category: string;
+      amount: number;
+      dueDay: number;
+      daysUntil: number;
+    }[];
+    topCategories?: { category: string; amount: number; pct: number }[];
   };
 }
 
@@ -54,6 +94,13 @@ function formatMinutes(total: number): string {
   const hrs = Math.floor(total / 60);
   const mins = total % 60;
   return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+}
+
+function getGreeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
 }
 
 function EyeIcon({ hidden }: { hidden: boolean }) {
@@ -75,33 +122,193 @@ function EyeIcon({ hidden }: { hidden: boolean }) {
   );
 }
 
+function ScoreRing({ score }: { score: number }) {
+  const clamped = Math.max(0, Math.min(100, score));
+  const r = 34;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - clamped / 100);
+  const strokeColor = clamped >= 75 ? "#34d399" : clamped >= 45 ? "#7b7bff" : "#f59e0b";
+
+  return (
+    <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
+      <svg className="h-full w-full -rotate-90" viewBox="0 0 84 84">
+        <circle cx="42" cy="42" r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
+        <circle
+          cx="42"
+          cy="42"
+          r={r}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+          className="transition-all duration-500"
+        />
+      </svg>
+      <div className="absolute flex flex-col items-center">
+        <span className="text-2xl font-bold tabular-nums leading-none">{clamped}</span>
+        <span className="mt-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Score</span>
+      </div>
+    </div>
+  );
+}
+
+const PRIORITY_DOT: Record<string, string> = {
+  urgent: "bg-red-400",
+  high: "bg-amber-400",
+  medium: "bg-[#7b7bff]",
+  low: "bg-zinc-500",
+};
+
+const INSIGHT_STYLE: Record<DashboardInsight["tone"], string> = {
+  danger: "border-red-500/30 bg-red-500/10 text-red-200",
+  warn: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+  good: "border-emerald-500/30 bg-emerald-500/10 text-emerald-200",
+  info: "border-border bg-secondary/40 text-foreground",
+};
+
 export default function Dashboard() {
   const cached = readCache<DashboardData>("dashboard");
   const [data, setData] = useState<DashboardData | null>(cached ?? null);
   const [loading, setLoading] = useState(!cached);
+  const [refreshing, setRefreshing] = useState(false);
   const [unauthorized, setUnauthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hideFinance, setHideFinance] = useState(true);
 
+  const [quickTitle, setQuickTitle] = useState("");
+  const [quickPriority, setQuickPriority] = useState<"medium" | "high" | "urgent">("medium");
+  const [addingTask, setAddingTask] = useState(false);
+  const [busyHabitId, setBusyHabitId] = useState<string | null>(null);
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    try {
+      const today = toDateKey(new Date());
+      const res = await fetch(`/api/dashboard?today=${today}`, { credentials: "include" });
+      if (res.status === 401) {
+        setUnauthorized(true);
+        return;
+      }
+      if (!res.ok) throw new Error("Failed to load dashboard insights");
+      const next: DashboardData = await res.json();
+      writeCache("dashboard", next);
+      setData(next);
+      setError(null);
+    } catch (err) {
+      if (!cached) setError(err instanceof Error ? err.message : "Failed to load insights");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
+    let active = true;
     const today = toDateKey(new Date());
     fetch(`/api/dashboard?today=${today}`, { credentials: "include" })
       .then(async (res) => {
         if (res.status === 401) {
-          setUnauthorized(true);
+          if (active) setUnauthorized(true);
           return;
         }
         if (!res.ok) throw new Error("Failed to load dashboard insights");
         const next: DashboardData = await res.json();
         writeCache("dashboard", next);
-        setData(next);
+        if (active) {
+          setData(next);
+          setError(null);
+        }
       })
       .catch((err) => {
-        if (!cached) setError(err instanceof Error ? err.message : "Failed to load insights");
+        if (active && !cached) setError(err instanceof Error ? err.message : "Failed to load insights");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const onNew = () => inputRef.current?.focus();
+    window.addEventListener("selfos:new", onNew);
+    return () => window.removeEventListener("selfos:new", onNew);
+  }, []);
+
+  async function handleQuickAdd(e: React.FormEvent) {
+    e.preventDefault();
+    const title = quickTitle.trim();
+    if (!title || addingTask) return;
+    setAddingTask(true);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          title,
+          priority: quickPriority,
+          due: toDateKey(new Date()),
+        }),
+      });
+      if (!res.ok) throw new Error("Could not add task");
+      setQuickTitle("");
+      await load(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to add task");
+    } finally {
+      setAddingTask(false);
+    }
+  }
+
+  async function handleCompleteTask(taskId: string) {
+    if (busyTaskId) return;
+    setBusyTaskId(taskId);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ completed: true }),
+      });
+      if (!res.ok) throw new Error("Could not complete task");
+      await load(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to update task");
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  async function handleToggleHabit(habitId: string) {
+    if (busyHabitId) return;
+    setBusyHabitId(habitId);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/habits/${habitId}/toggle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ date: toDateKey(new Date()) }),
+      });
+      if (!res.ok) throw new Error("Could not toggle habit");
+      await load(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to update habit");
+    } finally {
+      setBusyHabitId(null);
+    }
+  }
 
   const fmt = (value: number) =>
     hideFinance
@@ -109,7 +316,7 @@ export default function Dashboard() {
       : `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   if (loading) {
-    return <PageSkeleton title="Insights" />;
+    return <PageSkeleton title="Today" />;
   }
 
   if (unauthorized) {
@@ -132,99 +339,202 @@ export default function Dashboard() {
     return <p className="text-sm text-red-400">{error || "Could not load insights."}</p>;
   }
 
+  const todayLabel = new Date().toLocaleDateString("en-IN", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+  });
+  const summary = data.summary ?? {
+    dayScore: 0,
+    completedTasksToday: 0,
+    focusTargetMinutes: 120,
+    habitStreakDays: 0,
+    breakdown: { habits: 0, tasks: 0, focus: 0 },
+  };
   const habitPct = data.habits.total > 0 ? Math.round((data.habits.doneToday / data.habits.total) * 100) : 0;
+  const focusPct = Math.min(100, Math.round((data.focus.todayMinutes / summary.focusTargetMinutes) * 100));
   const learnPct =
     data.learning.totalBlocks > 0
       ? Math.round((data.learning.learnedBlocks / data.learning.totalBlocks) * 100)
       : 0;
+  const dailyTrend = data.focus.dailyTrend ?? [];
+  const maxTrendMinutes = Math.max(summary.focusTargetMinutes, ...dailyTrend.map((d) => d.minutes), 30);
+  const insights = data.insights ?? [];
+  const upcomingRecurring = data.finance.upcomingRecurring ?? [];
+  const topCategories = data.finance.topCategories ?? [];
+  const recentSessions = data.focus.recentSessions ?? [];
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Insights</h1>
-          <p className="text-sm text-muted-foreground">Your live snapshot across everything you track.</p>
+          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{todayLabel}</p>
+          <h1 className="mt-0.5 text-2xl font-bold tracking-tight">{getGreeting()}</h1>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setHideFinance((v) => !v)}
-          aria-label={hideFinance ? "Show finance amounts" : "Hide finance amounts"}
-          className="shrink-0 gap-2"
-        >
-          <EyeIcon hidden={hideFinance} />
-          <span className="hidden sm:inline">{hideFinance ? "Show ₹" : "Hide ₹"}</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => load(true)}
+            disabled={refreshing}
+            className="gap-1.5"
+          >
+            {refreshing ? "Syncing..." : "Refresh"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setHideFinance((v) => !v)}
+            aria-label={hideFinance ? "Show finance amounts" : "Hide finance amounts"}
+            className="shrink-0 gap-2"
+          >
+            <EyeIcon hidden={hideFinance} />
+            <span className="hidden sm:inline">{hideFinance ? "Show ₹" : "Hide ₹"}</span>
+          </Button>
+        </div>
       </div>
 
-      {/* Top 4 Insight Metrics */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Link href="/tasks" className="group block">
-          <Card className="h-full transition-colors group-hover:border-primary/40">
-            <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Tasks Due Today</CardTitle></CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold">{data.tasks.dueTodayCount}</p>
-              <p className={cn("mt-1 text-xs", data.tasks.overdueCount > 0 ? "font-medium text-red-400" : "text-muted-foreground")}>
-                {data.tasks.overdueCount > 0 ? `${data.tasks.overdueCount} overdue · ` : ""}
-                {data.tasks.openCount} open total
-              </p>
-            </CardContent>
-          </Card>
-        </Link>
-
-        <Link href="/tasks" className="group block">
-          <Card className="h-full transition-colors group-hover:border-primary/40">
-            <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Focus Time</CardTitle></CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold">{formatMinutes(data.focus.todayMinutes)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{formatMinutes(data.focus.weekMinutes)} last 7 days</p>
-            </CardContent>
-          </Card>
-        </Link>
-
-        <Link href="/habits" className="group block">
-          <Card className="h-full transition-colors group-hover:border-primary/40">
-            <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Habits Today</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              <p className="text-2xl font-bold">
-                {data.habits.doneToday} / {data.habits.total}
-              </p>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${habitPct}%` }} />
+      {/* Hero Day Score & Core Metrics */}
+      <Card>
+        <CardContent className="flex flex-col gap-6 p-5 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-5 sm:border-r sm:border-border sm:pr-6">
+            <ScoreRing score={summary.dayScore} />
+            <div className="space-y-1.5 text-xs">
+              <p className="font-semibold text-foreground">Day Momentum</p>
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <span className="w-12">Habits</span>
+                <span className="font-medium tabular-nums text-emerald-400">{summary.breakdown.habits}%</span>
               </div>
-            </CardContent>
-          </Card>
-        </Link>
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <span className="w-12">Tasks</span>
+                <span className="font-medium tabular-nums text-[#7b7bff]">{summary.breakdown.tasks}%</span>
+              </div>
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <span className="w-12">Focus</span>
+                <span className="font-medium tabular-nums text-amber-400">{summary.breakdown.focus}%</span>
+              </div>
+            </div>
+          </div>
 
-        <Link href="/finance" className="group block">
-          <Card className="h-full transition-colors group-hover:border-primary/40">
-            <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Net Worth</CardTitle></CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold">{fmt(data.finance.netWorth)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Recurring {fmt(data.finance.monthlyRecurring)}/mo</p>
-            </CardContent>
-          </Card>
-        </Link>
-      </div>
+          <div className="grid flex-1 grid-cols-2 gap-4 lg:grid-cols-4">
+            <Link href="/tasks" className="group space-y-1 rounded-lg p-2 transition-colors hover:bg-secondary/50">
+              <p className="text-xs font-medium text-muted-foreground">Due Today</p>
+              <p className="text-2xl font-bold tabular-nums">{data.tasks.dueTodayCount}</p>
+              <p className={cn("text-xs", data.tasks.overdueCount > 0 ? "font-medium text-red-400" : "text-muted-foreground")}>
+                {data.tasks.overdueCount > 0
+                  ? `${data.tasks.overdueCount} overdue`
+                  : `${summary.completedTasksToday} done today`}
+              </p>
+            </Link>
 
-      {/* Detailed Insights Grid */}
+            <Link href="/tasks" className="group space-y-1 rounded-lg p-2 transition-colors hover:bg-secondary/50">
+              <p className="text-xs font-medium text-muted-foreground">Focus Time</p>
+              <p className="text-2xl font-bold tabular-nums">{formatMinutes(data.focus.todayMinutes)}</p>
+              <p className="text-xs text-muted-foreground">
+                {focusPct}% of 2h · {formatMinutes(data.focus.weekMinutes)} / 7d
+              </p>
+            </Link>
+
+            <Link href="/habits" className="group space-y-1 rounded-lg p-2 transition-colors hover:bg-secondary/50">
+              <p className="text-xs font-medium text-muted-foreground">Habits</p>
+              <p className="text-2xl font-bold tabular-nums">
+                {data.habits.doneToday}/{data.habits.total}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {summary.habitStreakDays > 0 ? `${summary.habitStreakDays}d streak` : `${habitPct}% today`}
+              </p>
+            </Link>
+
+            <Link href="/finance" className="group space-y-1 rounded-lg p-2 transition-colors hover:bg-secondary/50">
+              <p className="text-xs font-medium text-muted-foreground">Net Worth</p>
+              <p className="truncate text-2xl font-bold tabular-nums">{fmt(data.finance.netWorth)}</p>
+              <p className="text-xs text-muted-foreground">Today out {fmt(data.finance.todayExpense ?? 0)}</p>
+            </Link>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Smart Daily Insights */}
+      {insights.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {insights.map((ins) => (
+            <Link
+              key={ins.id}
+              href={ins.href}
+              className={cn(
+                "flex flex-col justify-between gap-2 rounded-xl border p-3.5 transition-opacity hover:opacity-90",
+                INSIGHT_STYLE[ins.tone]
+              )}
+            >
+              <div>
+                <p className="text-xs font-semibold">{ins.title}</p>
+                <p className="mt-0.5 text-[11px] opacity-80">{ins.detail}</p>
+              </div>
+              <span className="text-[11px] font-medium underline-offset-2 hover:underline">
+                {ins.actionLabel} →
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {/* Quick Capture */}
+      <form onSubmit={handleQuickAdd} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Input
+          ref={inputRef}
+          value={quickTitle}
+          onChange={(e) => setQuickTitle(e.target.value)}
+          placeholder="Quick capture a task for today… (press N anytime)"
+          className="flex-1"
+          disabled={addingTask}
+        />
+        <div className="flex items-center gap-2">
+          <select
+            value={quickPriority}
+            onChange={(e) => setQuickPriority(e.target.value as "medium" | "high" | "urgent")}
+            aria-label="Priority"
+            className="h-9 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+          >
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+          <Button type="submit" size="sm" disabled={addingTask || !quickTitle.trim()}>
+            {addingTask ? "Adding..." : "Add task"}
+          </Button>
+        </div>
+      </form>
+
+      {actionError && <p className="text-xs text-red-400">{actionError}</p>}
+
+      {/* Primary Action Grid */}
       <div className="grid gap-4 lg:grid-cols-2">
-        {/* Tasks Due */}
+        {/* Interactive Tasks Due */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle>Focus Today</CardTitle>
             <Link href="/tasks" className="text-xs font-medium text-muted-foreground hover:text-foreground">
-              Open →
+              {data.tasks.openCount} open →
             </Link>
           </CardHeader>
           <CardContent className="space-y-2">
             {data.tasks.topDue.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No tasks due today.</p>
+              <p className="text-sm text-muted-foreground">Clear schedule — nothing due today.</p>
             ) : (
               data.tasks.topDue.map((t) => (
-                <div key={t.id} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
-                  <span className="truncate text-sm">{t.title}</span>
+                <div key={t.id} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCompleteTask(t.id)}
+                    disabled={busyTaskId === t.id}
+                    aria-label={`Complete ${t.title}`}
+                    className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-muted-foreground/50 transition-colors hover:border-emerald-400 hover:bg-emerald-400/15"
+                  >
+                    {busyTaskId === t.id && <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />}
+                  </button>
+                  <span className={cn("h-2 w-2 shrink-0 rounded-full", PRIORITY_DOT[t.priority] ?? "bg-zinc-500")} />
+                  <span className="min-w-0 flex-1 truncate text-sm">{t.title}</span>
                   <span className={cn("shrink-0 text-xs", t.overdue ? "font-medium text-red-400" : "text-muted-foreground")}>
                     {t.overdue ? "Overdue" : t.due || t.priority}
                   </span>
@@ -234,7 +544,7 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        {/* Today's Habits */}
+        {/* Interactive Habits with 7-day strip & streaks */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle>Habits Snapshot</CardTitle>
@@ -247,20 +557,168 @@ export default function Dashboard() {
               <p className="text-sm text-muted-foreground">No habits added yet.</p>
             ) : (
               data.habits.items.map((h) => (
-                <div key={h.id} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
-                  <span className={cn("truncate text-sm", h.doneToday ? "text-muted-foreground line-through" : undefined)}>
-                    {h.name}
-                  </span>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-                      h.doneToday ? "bg-emerald-400/15 text-emerald-300" : "bg-secondary text-muted-foreground"
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => handleToggleHabit(h.id)}
+                  disabled={busyHabitId === h.id}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-secondary/40"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className={cn(
+                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold transition-colors",
+                        h.doneToday
+                          ? "border-emerald-400 bg-emerald-400/20 text-emerald-300"
+                          : "border-muted-foreground/50 text-transparent"
+                      )}
+                    >
+                      ✓
+                    </span>
+                    <span className={cn("truncate text-sm", h.doneToday ? "text-muted-foreground line-through" : undefined)}>
+                      {h.name}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    {h.weekDots && (
+                      <div className="hidden items-center gap-1 sm:flex" aria-hidden>
+                        {h.weekDots.map((done, i) => (
+                          <span
+                            key={i}
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full",
+                              done ? "bg-emerald-400" : "bg-secondary"
+                            )}
+                          />
+                        ))}
+                      </div>
                     )}
-                  >
-                    {h.doneToday ? "Done" : "Pending"}
-                  </span>
-                </div>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums",
+                        h.doneToday ? "bg-emerald-400/15 text-emerald-300" : "bg-secondary text-muted-foreground"
+                      )}
+                    >
+                      {(h.streak ?? 0) > 0 ? `${h.streak}d` : h.doneToday ? "Done" : "Pending"}
+                    </span>
+                  </div>
+                </button>
               ))
+            )}
+          </CardContent>
+        </Card>
+
+        {/* 7-Day Focus Trend + Recent Sessions */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <CardTitle>Focus Trend (7 days)</CardTitle>
+            <Link href="/tasks" className="text-xs font-medium text-muted-foreground hover:text-foreground">
+              {formatMinutes(data.focus.weekMinutes)} total →
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {dailyTrend.length > 0 && (
+              <div className="flex h-32 items-end justify-between gap-2 pt-2">
+                {dailyTrend.map((d) => {
+                  const pct = Math.max(d.minutes > 0 ? 6 : 2, Math.round((d.minutes / maxTrendMinutes) * 100));
+                  const isToday = d.label === "Today";
+                  return (
+                    <div key={d.date} className="flex flex-1 flex-col items-center gap-1.5">
+                      <span className="text-[10px] tabular-nums text-muted-foreground">
+                        {d.minutes > 0 ? `${d.minutes}m` : ""}
+                      </span>
+                      <div className="flex h-20 w-full items-end">
+                        <div
+                          className={cn(
+                            "w-full rounded-t-md transition-all",
+                            isToday ? "bg-[#7b7bff]" : d.minutes > 0 ? "bg-emerald-400/70" : "bg-secondary"
+                          )}
+                          style={{ height: `${pct}%` }}
+                          title={`${d.label}: ${formatMinutes(d.minutes)}`}
+                        />
+                      </div>
+                      <span className={cn("text-[10px]", isToday ? "font-semibold text-foreground" : "text-muted-foreground")}>
+                        {isToday ? "Today" : d.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {recentSessions.length > 0 && (
+              <div className="space-y-1.5 border-t border-border pt-3">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Recent Sessions</p>
+                {recentSessions.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-foreground/90">{s.title}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{formatMinutes(s.durationMinutes)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Money Radar: Upcoming Bills + Top Categories */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <CardTitle>Money Pulse</CardTitle>
+            <Link href="/finance" className="text-xs font-medium text-muted-foreground hover:text-foreground">
+              Open →
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <p className="text-xs text-muted-foreground">Month Income</p>
+                <p className="font-semibold tabular-nums text-emerald-400">{fmt(data.finance.monthIncome)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Month Expenses</p>
+                <p className="font-semibold tabular-nums text-red-400">{fmt(data.finance.monthExpense)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Total Assets</p>
+                <p className="font-semibold tabular-nums">{fmt(data.finance.totalAssets)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Cards Due</p>
+                <p className="font-semibold tabular-nums text-amber-400">{fmt(data.finance.cardsDue)}</p>
+              </div>
+            </div>
+
+            {topCategories.length > 0 && (
+              <div className="space-y-2 border-t border-border pt-3">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Top Spend Categories</p>
+                {topCategories.map((c) => (
+                  <div key={c.category} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="truncate">{c.category}</span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        {fmt(c.amount)} ({c.pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                      <div className="h-full rounded-full bg-red-400/80" style={{ width: `${c.pct}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {upcomingRecurring.length > 0 && (
+              <div className="space-y-1.5 border-t border-border pt-3">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Bills Due Next 7 Days</p>
+                {upcomingRecurring.map((r) => (
+                  <div key={r.id} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate">{r.name}</span>
+                    <span className="shrink-0 tabular-nums text-amber-300">
+                      {fmt(r.amount)} · {r.daysUntil === 0 ? "today" : r.daysUntil === 1 ? "tomorrow" : `in ${r.daysUntil}d`}
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
@@ -297,15 +755,15 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        {/* Learning & Finance Summary */}
+        {/* Learning Mastery */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle>Learning & Monthly Spend</CardTitle>
+            <CardTitle>Learning Mastery</CardTitle>
             <Link href="/learning" className="text-xs font-medium text-muted-foreground hover:text-foreground">
               Open →
             </Link>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-3">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">Concept mastery</span>
@@ -313,29 +771,15 @@ export default function Dashboard() {
                   {data.learning.learnedBlocks} / {data.learning.totalBlocks} blocks ({data.learning.topics} topics)
                 </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
                 <div className="h-full rounded-full bg-[#7b7bff] transition-all" style={{ width: `${learnPct}%` }} />
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm">
-              <div>
-                <p className="text-xs text-muted-foreground">Month Income</p>
-                <p className="font-semibold tabular-nums text-emerald-400">{fmt(data.finance.monthIncome)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Month Expenses</p>
-                <p className="font-semibold tabular-nums text-red-400">{fmt(data.finance.monthExpense)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Total Assets</p>
-                <p className="font-semibold tabular-nums">{fmt(data.finance.totalAssets)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Cards Due</p>
-                <p className="font-semibold tabular-nums text-amber-400">{fmt(data.finance.cardsDue)}</p>
-              </div>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              {data.learning.inProgressBlocks > 0
+                ? `${data.learning.inProgressBlocks} concepts currently in progress.`
+                : "All caught up — pick a new concept to explore."}
+            </p>
           </CardContent>
         </Card>
       </div>
