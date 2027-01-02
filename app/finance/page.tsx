@@ -7,6 +7,7 @@ import { Input, Select } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { PageSkeleton } from "../components/page-skeleton";
 import { useConfirm } from "../components/confirm-dialog";
+import { BudgetsCard } from "../components/budgets-card";
 import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 
@@ -707,6 +708,7 @@ export default function FinancePage() {
 
       {/* Overview Tab */}
       {activeTab === "overview" && (
+        <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Card>
             <CardHeader><CardTitle className="text-xs font-medium text-muted-foreground">Total Assets</CardTitle></CardHeader>
@@ -750,6 +752,23 @@ export default function FinancePage() {
               <p className="mt-1 text-xs text-muted-foreground">In {fmt(totalIncome)} · Out {fmt(totalExpense)}</p>
             </CardContent>
           </Card>
+        </div>
+        <BudgetsCard
+          categories={EXPENSE_CATEGORIES}
+          hidden={hideSensitive}
+          onExportCsv={() => {
+            const esc = (v: string | number) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+            const header = ["Type", "Category", "Amount", "Source", "Description"].join(",");
+            const rows = transactions.map((t) => [t.type, t.category, t.amount, t.source, t.description].map(esc).join(","));
+            const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `selfos-finance-${new Date().toISOString().slice(0, 7)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+        />
         </div>
       )}
 
