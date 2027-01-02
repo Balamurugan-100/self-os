@@ -298,8 +298,8 @@ class _RemindersScreenState extends State<RemindersScreen> {
                   onChanged: (v) => _updatePrefs(_prefs.copyWith(afternoonFocus: v)),
                 ),
                 SwitchListTile(
-                  title: const Text('Evening expense check · 8:00 PM', style: TextStyle(fontSize: 14)),
-                  subtitle: const Text('Background reminder to log spend', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
+                  title: const Text('Night finance nudge · 10:00 PM', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('Persistent high-priority reminder until logged', style: TextStyle(fontSize: 12, color: Obsidian.inkMuted)),
                   value: _prefs.eveningFinance,
                   onChanged: (v) => _updatePrefs(_prefs.copyWith(eveningFinance: v)),
                 ),

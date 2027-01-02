@@ -158,6 +158,8 @@ class NotificationService {
     required int minute,
     Importance importance = Importance.defaultImportance,
     Priority priority = Priority.defaultPriority,
+    bool ongoing = false,
+    bool autoCancel = true,
   }) async {
     final now = tz.TZDateTime.now(tz.local);
     var target = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
@@ -173,6 +175,8 @@ class NotificationService {
           channelName,
           importance: importance,
           priority: priority,
+          ongoing: ongoing,
+          autoCancel: autoCancel,
         ),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -247,12 +251,16 @@ class NotificationService {
       if (_prefs.eveningFinance) {
         await _scheduleDaily(
           id: _dailyTxScheduledId,
-          channelId: 'selfos_evening_finance',
-          channelName: 'Evening Expense Check',
-          title: 'Log today\'s transactions',
-          body: 'Quick check — did you record your spending today in SelfOS?',
-          hour: 20,
+          channelId: 'selfos_night_finance_nudge',
+          channelName: 'Night Finance Check',
+          title: 'Track today\'s expenses now',
+          body: '10 PM check — log every spend before you sleep. Clears once logged.',
+          hour: 22,
           minute: 0,
+          importance: Importance.high,
+          priority: Priority.high,
+          ongoing: true,
+          autoCancel: false,
         );
       } else {
         await _plugin.cancel(_dailyTxScheduledId);
@@ -295,6 +303,30 @@ class NotificationService {
     try {
       if (!_prefs.persistentDailyTx || hasTransactionToday) {
         await _plugin.cancel(_dailyTxOngoingId);
+        if (hasTransactionToday && _prefs.eveningFinance) {
+          // Clear any active 10 PM nudge today, and re-arm for tomorrow at 10:00 PM.
+          await _plugin.cancel(_dailyTxScheduledId);
+          final tomorrow = tz.TZDateTime.now(tz.local).add(const Duration(days: 1));
+          final next10Pm = tz.TZDateTime(tz.local, tomorrow.year, tomorrow.month, tomorrow.day, 22, 0);
+          await _plugin.zonedSchedule(
+            _dailyTxScheduledId,
+            'Track today\'s expenses now',
+            '10 PM check — log every spend before you sleep. Clears once logged.',
+            next10Pm,
+            const NotificationDetails(
+              android: AndroidNotificationDetails(
+                'selfos_night_finance_nudge',
+                'Night Finance Check',
+                importance: Importance.high,
+                priority: Priority.high,
+                ongoing: true,
+                autoCancel: false,
+              ),
+            ),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            matchDateTimeComponents: DateTimeComponents.time,
+          );
+        }
         return;
       }
       const details = NotificationDetails(
