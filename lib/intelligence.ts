@@ -52,6 +52,8 @@ export interface SmartReminder {
   title: string;
   detail: string;
   href: string;
+  targetType?: "task" | "habit";
+  targetId?: string;
 }
 
 export interface CorrelationInsight {
@@ -430,7 +432,7 @@ export function buildIntelligenceReport(params: {
   habits: { id: string; name: string; streak: number; doneToday: boolean; completedDates: Set<string> }[];
   dailyFocusMinutes: Map<string, number>;
   dailyHabitCounts: Map<string, number>;
-  overdueTasks: { title: string }[];
+  overdueTasks: { id?: string; title: string }[];
   upcomingRecurring: { name: string; amount: number; daysUntil: number }[];
   todayFocusMinutes: number;
 }): IntelligenceReport {
@@ -464,12 +466,14 @@ export function buildIntelligenceReport(params: {
   const reminders: SmartReminder[] = [];
   if (params.overdueTasks.length > 0) {
     reminders.push({
-      id: `overdue-${params.todayKey}`,
+      id: `overdue-${params.overdueTasks[0].id ?? params.todayKey}`,
       kind: "overdue",
       severity: "high",
       title: `${params.overdueTasks.length} overdue ${params.overdueTasks.length === 1 ? "task" : "tasks"}`,
       detail: `Start with: ${params.overdueTasks[0].title}`,
       href: "/tasks",
+      targetType: params.overdueTasks[0].id ? "task" : undefined,
+      targetId: params.overdueTasks[0].id,
     });
   }
   for (const bill of params.upcomingRecurring.filter((b) => b.daysUntil <= 3).slice(0, 2)) {
@@ -492,6 +496,8 @@ export function buildIntelligenceReport(params: {
       title: `Protect "${topRisk.name}"`,
       detail: topRisk.reason,
       href: "/habits",
+      targetType: "habit",
+      targetId: topRisk.id,
     });
   }
   if (anomalies.length > 0) {

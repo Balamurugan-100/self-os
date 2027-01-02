@@ -456,7 +456,7 @@ export async function GET(request: NextRequest) {
     })),
     dailyFocusMinutes,
     dailyHabitCounts,
-    overdueTasks: overdue.map((t) => ({ title: String(t.title) })),
+    overdueTasks: overdue.map((t) => ({ id: String(t.id), title: String(t.title) })),
     upcomingRecurring: upcomingRecurring.map((r) => ({ name: r.name, amount: r.amount, daysUntil: r.daysUntil })),
     todayFocusMinutes: todayMinutes,
   });
