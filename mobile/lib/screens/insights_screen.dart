@@ -5,6 +5,7 @@ import '../theme.dart';
 
 class InsightsScreen extends StatefulWidget {
   final ApiClient api;
+  final bool active;
   final void Function(int tabIndex) onJumpTab;
   final VoidCallback onOpenGoals;
   final VoidCallback onOpenLearning;
@@ -12,6 +13,7 @@ class InsightsScreen extends StatefulWidget {
 
   const InsightsScreen({
     super.key,
+    this.active = true,
     required this.api,
     required this.onJumpTab,
     required this.onOpenGoals,
@@ -33,6 +35,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(InsightsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _load();
   }
 
   Future<void> _load() async {

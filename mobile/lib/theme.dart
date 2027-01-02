@@ -12,7 +12,7 @@ class Obsidian {
 
   static const ink = Color(0xFFF4F4F5);
   static const inkSecondary = Color(0xFFA1A1AA);
-  static const inkMuted = Color(0xFF6B6B76);
+  static const inkMuted = Color(0xFF90909C);
 
   // Restrained accents
   static const accent = Color(0xFF7B7BFF);

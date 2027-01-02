@@ -143,6 +143,15 @@ class _HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<_HomeShell> {
   int _index = 0;
+  final _visited = {0};
+
+  void _select(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _visited.add(index);
+      _index = index;
+    });
+  }
 
   void _openGoals() {
     Navigator.of(context).push(
@@ -165,7 +174,8 @@ class _HomeShellState extends State<_HomeShell> {
     final screens = [
       InsightsScreen(
         api: widget.api,
-        onJumpTab: (i) => setState(() => _index = i),
+        active: _index == 0,
+        onJumpTab: _select,
         onOpenGoals: _openGoals,
         onOpenLearning: _openLearning,
         onUnauthorized: widget.onUnauthorized,
@@ -189,50 +199,33 @@ class _HomeShellState extends State<_HomeShell> {
       (Icons.apps_rounded, 'More'),
     ];
 
-    return Scaffold(
-      body: IndexedStack(index: _index, children: screens),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Obsidian.bg,
-          border: Border(top: BorderSide(color: Obsidian.hairline, width: 0.6)),
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _index != 0) _select(0);
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _index,
+          children: [
+            for (var i = 0; i < screens.length; i++)
+              _visited.contains(i) ? screens[i] : const SizedBox.shrink(),
+          ],
         ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 60,
-            child: Row(
-              children: List.generate(navItems.length, (i) {
-                final active = i == _index;
-                final item = navItems[i];
-                return Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _index = i),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          item.$1,
-                          size: 21,
-                          color: active ? Obsidian.ink : Obsidian.inkMuted,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          item.$2,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                            color: active ? Obsidian.ink : Obsidian.inkMuted,
-                            letterSpacing: 0.1,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: _select,
+          backgroundColor: Obsidian.surface,
+          indicatorColor: Obsidian.accentSoft,
+          height: 72,
+          destinations: [
+            for (final item in navItems)
+              NavigationDestination(
+                icon: Icon(item.$1),
+                selectedIcon: Icon(item.$1, color: Obsidian.accent),
+                label: item.$2,
+              ),
+          ],
         ),
       ),
     );

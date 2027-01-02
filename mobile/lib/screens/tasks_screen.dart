@@ -19,6 +19,7 @@ class _TasksScreenState extends State<TasksScreen> {
   bool _loading = true;
   String? _error;
   String _tab = 'today';
+  String? _search;
 
   String _mode = 'pomodoro';
   int _pomoMinutes = 25;
@@ -114,10 +115,34 @@ class _TasksScreenState extends State<TasksScreen> {
       _startedAt = null;
       _sessionStart = null;
       _activeTaskId = null;
+      _focusTitle = '';
     });
   }
 
-  void _focusOnTask(Map<String, dynamic> task) {
+  Future<bool> _confirm(String title, String detail, String action) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(detail),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    return mounted && confirmed == true;
+  }
+
+  Future<void> _focusOnTask(Map<String, dynamic> task) async {
+    if ((_running || _elapsedMs > 0) &&
+        !await _confirm('Switch tasks?', 'Your current timer will be discarded.', 'Switch')) {
+      return;
+    }
+    _search = null;
     _resetTimer();
     setState(() {
       _activeTaskId = '${task['id']}';
@@ -177,7 +202,9 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
-  Future<void> _deleteTask(String id) async {
+  Future<void> _deleteTask(Map<String, dynamic> task) async {
+    if (!await _confirm('Delete task?', '${task['title']}', 'Delete')) return;
+    final id = '${task['id']}';
     try {
       await widget.api.delete('/api/tasks/$id');
       if (mounted) setState(() => _tasks.removeWhere((t) => '${t['id']}' == id));
@@ -187,6 +214,7 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   Future<void> _deleteEntry(String id) async {
+    if (!await _confirm('Delete session?', 'This removes the logged time.', 'Delete')) return;
     try {
       await widget.api.delete('/api/time/$id');
       if (mounted) setState(() => _entries.removeWhere((e) => '${e['id']}' == id));
@@ -352,7 +380,13 @@ class _TasksScreenState extends State<TasksScreen> {
       minsByTitle[k] = (minsByTitle[k] ?? 0) + ((e['durationMinutes'] as num?)?.toInt() ?? 0);
     }
 
+    final query = _search?.trim().toLowerCase();
     final visibleTasks = _tasks.where((t) {
+      if (query != null) {
+        return ['title', 'project', 'notes'].any(
+          (key) => '${t[key] ?? ''}'.toLowerCase().contains(query),
+        );
+      }
       final done = t['completed'] == true;
       final due = '${t['due'] ?? ''}';
       if (_tab == 'completed') return done;
@@ -364,9 +398,20 @@ class _TasksScreenState extends State<TasksScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Focus'),
+        title: _search == null
+            ? const Text('Focus')
+            : TextField(
+                autofocus: true,
+                decoration: const InputDecoration(hintText: 'Search all tasks'),
+                onChanged: (value) => setState(() => _search = value),
+              ),
         actions: [
-          Padding(
+          IconButton(
+            tooltip: _search == null ? 'Search tasks' : 'Close search',
+            icon: Icon(_search == null ? Icons.search : Icons.close),
+            onPressed: () => setState(() => _search = _search == null ? '' : null),
+          ),
+          if (_search == null) Padding(
             padding: const EdgeInsets.only(right: 16),
             child: Center(
               child: Text(
@@ -378,6 +423,7 @@ class _TasksScreenState extends State<TasksScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
+        tooltip: 'Add task',
         onPressed: _showAddTaskSheet,
         child: const Icon(Icons.add_rounded),
       ),
@@ -396,10 +442,12 @@ class _TasksScreenState extends State<TasksScreen> {
                   backgroundColor: Obsidian.surface,
                   onRefresh: _load,
                   child: ListView(
+                    key: PageStorageKey(_search == null ? 'focus' : 'task-search'),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
                     children: [
-                      // Signature Circular Timer Surface
+                      if (_search == null) ...[
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
                         decoration: BoxDecoration(
@@ -412,8 +460,14 @@ class _TasksScreenState extends State<TasksScreen> {
                         ),
                         child: Column(
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            if (_running || _elapsedMs > 0)
+                              Text(
+                                _mode == 'pomodoro' ? 'Pomodoro · $_pomoMinutes min' : 'Stopwatch',
+                                style: const TextStyle(color: Obsidian.inkSecondary),
+                              )
+                            else Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              runSpacing: 8,
                               children: [
                                 _MiniSwitch(
                                   options: const [('pomodoro', 'Pomo'), ('stopwatch', 'Watch')],
@@ -425,7 +479,8 @@ class _TasksScreenState extends State<TasksScreen> {
                                 ),
                                 if (_mode == 'pomodoro')
                                   Row(
-                                    children: [25, 5, 15].map((m) {
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [5, 15, 25].map((m) {
                                       final sel = _pomoMinutes == m;
                                       return GestureDetector(
                                         onTap: () {
@@ -487,8 +542,9 @@ class _TasksScreenState extends State<TasksScreen> {
                               ),
                             ),
                             const SizedBox(height: 22),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 FilledButton(
                                   onPressed: _running ? _pauseTimer : _startTimer,
@@ -502,7 +558,12 @@ class _TasksScreenState extends State<TasksScreen> {
                                 if (_running || _currentElapsedMs > 0) ...[
                                   const SizedBox(width: 6),
                                   IconButton(
-                                    onPressed: _resetTimer,
+                                    tooltip: 'Discard timer',
+                                    onPressed: () async {
+                                      if (await _confirm('Discard timer?', 'This time will not be logged.', 'Discard')) {
+                                        _resetTimer();
+                                      }
+                                    },
                                     icon: const Icon(Icons.close_rounded, size: 18, color: Obsidian.inkMuted),
                                   ),
                                 ],
@@ -527,7 +588,12 @@ class _TasksScreenState extends State<TasksScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      if (_tab == 'sessions')
+                      ] else
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text('All tasks · ${visibleTasks.length} results'),
+                        ),
+                      if (_search == null && _tab == 'sessions')
                         _entries.isEmpty
                             ? const ObsidianEmpty(
                                 icon: Icons.timelapse_rounded,
@@ -573,8 +639,8 @@ class _TasksScreenState extends State<TasksScreen> {
                       else if (visibleTasks.isEmpty)
                         ObsidianEmpty(
                           icon: Icons.check_circle_outline_rounded,
-                          title: _tab == 'today' ? 'Nothing due today' : 'Empty list',
-                          subtitle: 'Tap + to capture a task.',
+                          title: _search != null ? 'No matching tasks' : _tab == 'today' ? 'Nothing due today' : 'Empty list',
+                          subtitle: _search != null ? 'Try a title, project or note.' : 'Tap + to capture a task.',
                         )
                       else
                         ObsidianGroup(
@@ -678,7 +744,7 @@ class _TasksScreenState extends State<TasksScreen> {
                                   IconButton(
                                     tooltip: 'Delete',
                                     visualDensity: VisualDensity.compact,
-                                    onPressed: () => _deleteTask(id),
+                                    onPressed: () => _deleteTask(task),
                                     icon: const Icon(Icons.close_rounded, size: 16, color: Obsidian.inkMuted),
                                   ),
                                 ],
