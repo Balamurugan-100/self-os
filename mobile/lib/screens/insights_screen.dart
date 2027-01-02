@@ -7,6 +7,7 @@ import '../api/api_client.dart';
 import '../services/notification_service.dart';
 import '../state/active_focus.dart';
 import '../theme.dart';
+import '../widgets/companion_orb.dart';
 import 'reminders_screen.dart';
 
 const _checkInPrefsKey = 'selfos_daily_checkins_v1';
@@ -575,6 +576,19 @@ class _InsightsScreenState extends State<InsightsScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
       children: [
+        // Minimal Reactive Companion Orb
+        CompanionOrb(
+          dayScore: dayScore,
+          overdueCount: overdueCount,
+          habitsRemaining: (habitsTotal - habitsDone).clamp(0, habitsTotal),
+          habitStreakDays: habitStreakDays,
+          todayFocusMinutes: todayMins,
+          primeWindow: '${focusPattern['primeWindow'] ?? ''}',
+          comebackActive: comeback?['active'] == true,
+          comebackDays: (comeback?['daysQuiet'] as num?)?.toInt() ?? 0,
+        ),
+        const SizedBox(height: 12),
+
         // Hero Strip: Day Score Ring + Core Numbers
         Container(
           padding: const EdgeInsets.all(18),

@@ -9,6 +9,7 @@ import { PageSkeleton } from "../components/page-skeleton";
 import { readCache, writeCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 import { startActiveFocus } from "../components/active-focus-bar";
+import { CompanionOrb } from "../components/companion-orb";
 
 interface DashboardInsight {
   id: string;
@@ -619,6 +620,18 @@ export default function Dashboard() {
           </Button>
         </div>
       </div>
+
+      {/* Minimal Reactive Companion Orb */}
+      <CompanionOrb
+        dayScore={summary.dayScore}
+        overdueCount={data.tasks.overdueCount}
+        habitsRemaining={Math.max(0, data.habits.total - data.habits.doneToday)}
+        habitStreakDays={summary.habitStreakDays}
+        todayFocusMinutes={data.focus.todayMinutes}
+        primeWindow={data.intelligence?.focusPattern.primeWindow}
+        comebackActive={data.intelligence?.comeback?.active}
+        comebackDays={data.intelligence?.comeback?.daysQuiet}
+      />
 
       {/* Hero Day Score & Core Metrics */}
       <Card>
