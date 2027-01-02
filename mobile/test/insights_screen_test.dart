@@ -115,7 +115,8 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.text('62'), findsOneWidget);
     expect(find.text('1 overdue task'), findsOneWidget);
@@ -124,11 +125,13 @@ void main() {
     expect(find.text('4d'), findsOneWidget);
 
     await tester.tap(find.text('Ship release'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(api.lastPatchPath, '/api/tasks/t1');
 
     await tester.tap(find.text('Read 20 pages'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(api.lastPostPath, '/api/habits/h1/toggle');
     expect(find.text('100'), findsOneWidget);
     expect(find.text('5d'), findsOneWidget);
