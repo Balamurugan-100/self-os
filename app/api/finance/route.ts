@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     sql`SELECT id, name, balance FROM finance_cash WHERE user_id = ${user.id} ORDER BY created_at ASC`,
     sql`SELECT id, name, balance, last4 FROM finance_cards WHERE user_id = ${user.id} ORDER BY created_at ASC`,
     sql`SELECT id, name, category, amount, due_day, active FROM finance_recurring WHERE user_id = ${user.id} ORDER BY due_day ASC, created_at ASC`,
-    sql`SELECT id, type, category, amount, source, description, date, exclude_from_stats FROM finance WHERE user_id = ${user.id} ORDER BY date DESC, created_at DESC`,
+    sql`SELECT id, type, category, amount, source, description, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats FROM finance WHERE user_id = ${user.id} ORDER BY date DESC, created_at DESC`,
     sql`SELECT id, label, type, category, amount, source FROM finance_presets WHERE user_id = ${user.id} ORDER BY created_at ASC`,
   ]);
 
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     cash: cash.map((c) => ({ id: String(c.id), name: String(c.name), balance: Number(c.balance) })),
     cards: cards.map((c) => ({ id: String(c.id), name: String(c.name), balance: Number(c.balance), last4: c.last4 ? String(c.last4) : undefined })),
     recurring: recurring.map((r) => ({ id: String(r.id), name: String(r.name), category: String(r.category), amount: Number(r.amount), dueDay: Number(r.due_day), active: Boolean(r.active) })),
-    transactions: transactions.map((t) => ({ id: String(t.id), type: String(t.type), category: String(t.category), amount: Number(t.amount), source: String(t.source ?? ""), description: String(t.description ?? ""), excludeFromStats: Boolean(t.exclude_from_stats) })),
+    transactions: transactions.map((t) => ({ id: String(t.id), type: String(t.type), category: String(t.category), amount: Number(t.amount), source: String(t.source ?? ""), description: String(t.description ?? ""), date: t.date_key ? String(t.date_key) : "", excludeFromStats: Boolean(t.exclude_from_stats) })),
     presets: presets.map((p) => ({ id: String(p.id), label: String(p.label), type: String(p.type), category: String(p.category), amount: Number(p.amount), source: String(p.source ?? "") })),
   });
 }
@@ -136,13 +136,20 @@ export async function POST(request: NextRequest) {
     const amount = Number(body?.amount);
     const source = typeof body?.source === "string" ? body.source.trim() : "";
     const description = typeof body?.description === "string" ? body.description.trim() : "";
+    const dateKey = typeof body?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : null;
     if (!(amount > 0)) return NextResponse.json({ error: "Amount must be greater than 0" }, { status: 400 });
-    const [row] = await sql`
-      INSERT INTO finance (user_id, type, category, amount, source, description, exclude_from_stats)
-      VALUES (${user.id}, ${type}, ${category}, ${amount}, ${source}, ${description}, ${type === 'expense' && body?.excludeFromStats === true})
-      RETURNING id, type, category, amount, source, description, exclude_from_stats
-    `;
-    return NextResponse.json({ id: String(row.id), type: String(row.type), category: String(row.category), amount: Number(row.amount), source: String(row.source ?? ""), description: String(row.description ?? ""), excludeFromStats: Boolean(row.exclude_from_stats) }, { status: 201 });
+    const [row] = dateKey
+      ? await sql`
+          INSERT INTO finance (user_id, type, category, amount, source, description, date, exclude_from_stats)
+          VALUES (${user.id}, ${type}, ${category}, ${amount}, ${source}, ${description}, (${dateKey}::date + TIME '12:00:00') AT TIME ZONE 'UTC', ${type === "expense" && body?.excludeFromStats === true})
+          RETURNING id, type, category, amount, source, description, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats
+        `
+      : await sql`
+          INSERT INTO finance (user_id, type, category, amount, source, description, exclude_from_stats)
+          VALUES (${user.id}, ${type}, ${category}, ${amount}, ${source}, ${description}, ${type === "expense" && body?.excludeFromStats === true})
+          RETURNING id, type, category, amount, source, description, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats
+        `;
+    return NextResponse.json({ id: String(row.id), type: String(row.type), category: String(row.category), amount: Number(row.amount), source: String(row.source ?? ""), description: String(row.description ?? ""), date: row.date_key ? String(row.date_key) : "", excludeFromStats: Boolean(row.exclude_from_stats) }, { status: 201 });
   }
 
   if (kind === "preset") {
@@ -175,10 +182,128 @@ export async function PATCH(request: NextRequest) {
   const sql = getSql();
 
   if (kind === "transaction") {
-    if (typeof body.excludeFromStats !== "boolean") return NextResponse.json({error:"Invalid exclusion"}, {status:400});
-    const rows = await sql`UPDATE finance SET exclude_from_stats = ${body.excludeFromStats} WHERE id = ${id} AND user_id = ${user.id} AND type = 'expense' RETURNING id, exclude_from_stats`;
-    if (!rows.length) return NextResponse.json({error:"Not found"}, {status:404});
-    return NextResponse.json({id, excludeFromStats: Boolean(rows[0].exclude_from_stats)});
+    const [existing] = await sql`
+      SELECT id, type, category, amount, source, description, date, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats, created_at
+      FROM finance
+      WHERE id = ${id} AND user_id = ${user.id}
+    `;
+    if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+    const existingType = String(existing.type);
+    const nextDescription = typeof body?.description === "string" ? body.description.trim() : String(existing.description ?? "");
+    const nextDateKey =
+      typeof body?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
+        ? body.date
+        : existing.date_key
+          ? String(existing.date_key)
+          : null;
+
+    if (existingType === "transfer") {
+      const [row] = nextDateKey
+        ? await sql`
+            UPDATE finance
+            SET description = ${nextDescription},
+                date = (${nextDateKey}::date + TIME '12:00:00') AT TIME ZONE 'UTC',
+                updated_at = NOW()
+            WHERE id = ${id} AND user_id = ${user.id}
+            RETURNING id, type, category, amount, source, description, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats
+          `
+        : await sql`
+            UPDATE finance
+            SET description = ${nextDescription}, updated_at = NOW()
+            WHERE id = ${id} AND user_id = ${user.id}
+            RETURNING id, type, category, amount, source, description, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats
+          `;
+      return NextResponse.json({
+        id: String(row.id),
+        type: String(row.type),
+        category: String(row.category),
+        amount: Number(row.amount),
+        source: String(row.source ?? ""),
+        description: String(row.description ?? ""),
+        date: row.date_key ? String(row.date_key) : "",
+        excludeFromStats: Boolean(row.exclude_from_stats),
+      });
+    }
+
+    const nextType = body?.type === "income" ? "income" : body?.type === "expense" ? "expense" : existingType;
+    const nextCategory = typeof body?.category === "string" && body.category.trim() ? body.category.trim() : String(existing.category);
+    const nextAmount = body?.amount !== undefined ? Number(body.amount) : Number(existing.amount);
+    if (!Number.isFinite(nextAmount) || nextAmount <= 0 || nextAmount > 9999999999.99) {
+      return NextResponse.json({ error: "Amount must be greater than 0" }, { status: 400 });
+    }
+    const nextSource = typeof body?.source === "string" ? body.source.trim() : String(existing.source ?? "");
+    const nextExclude =
+      nextType === "expense"
+        ? typeof body?.excludeFromStats === "boolean"
+          ? body.excludeFromStats
+          : Boolean(existing.exclude_from_stats)
+        : false;
+
+    const balanceChanged =
+      nextType !== existingType ||
+      Math.abs(nextAmount - Number(existing.amount)) > 0.0001 ||
+      nextSource !== String(existing.source ?? "");
+
+    if (!balanceChanged) {
+      const [row] = nextDateKey
+        ? await sql`
+            UPDATE finance
+            SET category = ${nextCategory},
+                description = ${nextDescription},
+                date = (${nextDateKey}::date + TIME '12:00:00') AT TIME ZONE 'UTC',
+                exclude_from_stats = ${nextExclude},
+                updated_at = NOW()
+            WHERE id = ${id} AND user_id = ${user.id}
+            RETURNING id, type, category, amount, source, description, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats
+          `
+        : await sql`
+            UPDATE finance
+            SET category = ${nextCategory},
+                description = ${nextDescription},
+                exclude_from_stats = ${nextExclude},
+                updated_at = NOW()
+            WHERE id = ${id} AND user_id = ${user.id}
+            RETURNING id, type, category, amount, source, description, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats
+          `;
+      return NextResponse.json({
+        id: String(row.id),
+        type: String(row.type),
+        category: String(row.category),
+        amount: Number(row.amount),
+        source: String(row.source ?? ""),
+        description: String(row.description ?? ""),
+        date: row.date_key ? String(row.date_key) : "",
+        excludeFromStats: Boolean(row.exclude_from_stats),
+      });
+    }
+
+    // Balance-affecting update: atomically DELETE + INSERT with same UUID so BEFORE DELETE / BEFORE INSERT triggers resync account balances
+    try {
+      const dateValue = nextDateKey ? `${nextDateKey}T12:00:00.000Z` : new Date(String(existing.date)).toISOString();
+      const createdAtValue = existing.created_at ? new Date(String(existing.created_at)).toISOString() : dateValue;
+      const [, inserted] = await sql.transaction([
+        sql`DELETE FROM finance WHERE id = ${id} AND user_id = ${user.id}`,
+        sql`
+          INSERT INTO finance (id, user_id, type, category, amount, source, description, date, exclude_from_stats, created_at, updated_at)
+          VALUES (${id}::uuid, ${user.id}, ${nextType}, ${nextCategory}, ${nextAmount}, ${nextSource}, ${nextDescription}, ${dateValue}::timestamptz, ${nextExclude}, ${createdAtValue}::timestamptz, NOW())
+          RETURNING id, type, category, amount, source, description, TO_CHAR(date, 'YYYY-MM-DD') AS date_key, exclude_from_stats
+        `,
+      ]);
+      const row = inserted[0];
+      return NextResponse.json({
+        id: String(row.id),
+        type: String(row.type),
+        category: String(row.category),
+        amount: Number(row.amount),
+        source: String(row.source ?? ""),
+        description: String(row.description ?? ""),
+        date: row.date_key ? String(row.date_key) : "",
+        excludeFromStats: Boolean(row.exclude_from_stats),
+      });
+    } catch {
+      return NextResponse.json({ error: "Could not update transaction balance. Check the selected account." }, { status: 400 });
+    }
   }
 
   if (kind === "account" || kind === "cash" || kind === "card") {

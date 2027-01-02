@@ -487,6 +487,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
     String type = 'expense';
     String cat = 'Food & Drinks';
     String source = sources.isNotEmpty ? sources.first : '';
+    DateTime txDate = DateTime.now();
     String? from;
     String? to;
     bool saving = false;
@@ -516,6 +517,18 @@ class _FinanceScreenState extends State<FinanceScreen> {
               DropdownButtonFormField<String>(initialValue: source, decoration: const InputDecoration(labelText: 'Source'), isExpanded: true, items: sources.isEmpty ? const [DropdownMenuItem(value: '', child: Text('Unassigned'))] : sources.toSet().map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(), onChanged: saving ? null : (v) => setSheet(() => source = v ?? '')),
             ],
             if (!isPreset && type == 'expense') SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Exclude from spending statistics'), subtitle: const Text('Account balance is unchanged by this preference'), value: excludeFromStats, onChanged: saving ? null : (v) => setSheet(() => excludeFromStats = v)),
+            if (!isPreset)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: saving ? null : () async {
+                    final picked = await showDatePicker(context: ctx, initialDate: txDate, firstDate: DateTime(2020), lastDate: DateTime(2035));
+                    if (picked != null && ctx.mounted) setSheet(() => txDate = picked);
+                  },
+                  icon: const Icon(Icons.calendar_today_outlined, size: 15),
+                  label: Text(toDateKey(txDate), style: const TextStyle(fontFeatures: Obsidian.mono)),
+                ),
+              ),
             if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error))),
             const SizedBox(height: 16),
             FilledButton(onPressed: saving ? null : () async {
@@ -530,13 +543,119 @@ class _FinanceScreenState extends State<FinanceScreen> {
                 await widget.api.post('/api/finance', type == 'transfer'
                     ? {'kind': 'transfer', 'from': from, 'to': to, 'amount': amt, 'description': label}
                     : isPreset ? {'kind': 'preset', 'label': label, 'type': type, 'category': cat, 'amount': amt, 'source': source}
-                    : {'kind': 'transaction', 'type': type, 'category': cat, 'amount': amt, 'source': source, 'description': label, 'excludeFromStats': type == 'expense' && excludeFromStats});
+                    : {'kind': 'transaction', 'type': type, 'category': cat, 'amount': amt, 'source': source, 'description': label, 'date': toDateKey(txDate), 'excludeFromStats': type == 'expense' && excludeFromStats});
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (mounted) await _load();
               } catch (e) {
                 if (ctx.mounted) setSheet(() { saving = false; error = e.toString(); });
               }
             }, child: Text(saving ? 'Saving…' : type == 'transfer' ? 'Save Transfer' : isPreset ? 'Save preset' : 'Save')),
+          ]),
+        )),
+      );
+    } finally {
+      labelCtrl.dispose();
+      amtCtrl.dispose();
+    }
+  }
+
+  Future<void> _showEditTxSheet(Map<String, dynamic> tx) async {
+    final isTransfer = tx['type'] == 'transfer';
+    final sources = _allSources;
+    final labelCtrl = TextEditingController(text: '${tx['description'] ?? ''}');
+    final amtCtrl = TextEditingController(text: '${tx['amount'] ?? ''}');
+    String type = tx['type'] == 'income' ? 'income' : 'expense';
+    String cat = '${tx['category'] ?? _categoriesFor(type).first}';
+    String source = '${tx['source'] ?? ''}';
+    bool excludeFromStats = tx['excludeFromStats'] == true;
+    final rawDate = '${tx['date'] ?? ''}';
+    DateTime txDate = DateTime.tryParse(rawDate) ?? DateTime.now();
+    bool saving = false;
+    String? error;
+
+    try {
+      await showModalBottomSheet<void>(
+        context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) => SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(isTransfer ? 'Edit transfer' : 'Edit transaction', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 14),
+            if (!isTransfer) ...[
+              ObsidianTabs(
+                items: const [('expense', 'Expense'), ('income', 'Income')],
+                selected: type,
+                onSelected: (v) { if (!saving) setSheet(() { type = v; cat = _categoriesFor(v).first; error = null; }); },
+              ),
+              const SizedBox(height: 14),
+              TextField(controller: amtCtrl, enabled: !saving, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (₹)')),
+              const SizedBox(height: 12),
+            ],
+            TextField(controller: labelCtrl, enabled: !saving, decoration: const InputDecoration(labelText: 'Note (optional)')),
+            const SizedBox(height: 12),
+            if (!isTransfer) ...[
+              _CategoryField(value: cat, categories: _categoriesFor(type), onChanged: saving ? null : (v) => setSheet(() => cat = v)),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: source.isEmpty ? '' : source,
+                decoration: const InputDecoration(labelText: 'Source'),
+                isExpanded: true,
+                items: {...sources, source}.map((s) => DropdownMenuItem(value: s, child: Text(s.isEmpty ? 'Unassigned' : s, overflow: TextOverflow.ellipsis))).toList(),
+                onChanged: saving ? null : (v) => setSheet(() => source = v ?? ''),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: saving ? null : () async {
+                  final picked = await showDatePicker(context: ctx, initialDate: txDate, firstDate: DateTime(2020), lastDate: DateTime(2035));
+                  if (picked != null && ctx.mounted) setSheet(() => txDate = picked);
+                },
+                icon: const Icon(Icons.calendar_today_outlined, size: 15),
+                label: Text(toDateKey(txDate), style: const TextStyle(fontFeatures: Obsidian.mono)),
+              ),
+            ),
+            if (!isTransfer && type == 'expense')
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Exclude from spending statistics'),
+                value: excludeFromStats,
+                onChanged: saving ? null : (v) => setSheet(() => excludeFromStats = v),
+              ),
+            if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error))),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: saving ? null : () async {
+                final amt = double.tryParse(amtCtrl.text.trim());
+                if (!isTransfer && (amt == null || !amt.isFinite || amt <= 0)) {
+                  setSheet(() => error = 'Enter a valid amount.');
+                  return;
+                }
+                setSheet(() { saving = true; error = null; });
+                try {
+                  final payload = isTransfer
+                      ? {'kind': 'transaction', 'id': '${tx['id']}', 'description': labelCtrl.text.trim(), 'date': toDateKey(txDate)}
+                      : {
+                          'kind': 'transaction',
+                          'id': '${tx['id']}',
+                          'type': type,
+                          'category': cat,
+                          'amount': amt,
+                          'source': source,
+                          'description': labelCtrl.text.trim(),
+                          'date': toDateKey(txDate),
+                          'excludeFromStats': type == 'expense' && excludeFromStats,
+                        };
+                  await widget.api.patch('/api/finance', payload);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) await _load();
+                } catch (e) {
+                  if (ctx.mounted) setSheet(() { saving = false; error = e.toString(); });
+                }
+              },
+              child: Text(saving ? 'Saving…' : 'Save changes'),
+            ),
           ]),
         )),
       );
@@ -773,7 +892,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                           Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                                           const SizedBox(height: 2),
                                           Text(
-                                            '${tx['category']}${'${tx['source'] ?? ''}'.isNotEmpty ? ' · ${tx['source']}' : ''}',
+                                            '${tx['category']}${'${tx['source'] ?? ''}'.isNotEmpty ? ' · ${tx['source']}' : ''}${'${tx['date'] ?? ''}'.isNotEmpty ? ' · ${tx['date']}' : ''}',
                                             style: const TextStyle(fontSize: 12, color: Obsidian.inkMuted),
                                           ),
                                         ],
@@ -782,6 +901,12 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                     Text(
                                        _hideSensitive ? '₹ ———' : '${isTransfer ? '↔ ' : isIn ? '+' : '-'}${formatInr((tx['amount'] as num?) ?? 0, compact: true)}',
                                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, fontFeatures: Obsidian.mono, color: isIn ? Obsidian.mint : Obsidian.ink),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Edit transaction',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.edit_outlined, size: 17, color: Obsidian.inkSecondary),
+                                      onPressed: () => _showEditTxSheet(tx),
                                     ),
                                     if (!isIn && !isTransfer) IconButton(tooltip: tx['excludeFromStats'] == true ? 'Include in statistics' : 'Exclude from statistics', icon: Icon(tx['excludeFromStats'] == true ? Icons.visibility_off_outlined : Icons.bar_chart), onPressed: () async {try {await widget.api.patch('/api/finance', {'kind':'transaction','id':tx['id'],'excludeFromStats':tx['excludeFromStats'] != true}); if(mounted) await _load();} catch (_) {if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not update statistics preference')));}}),
                                     IconButton(

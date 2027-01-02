@@ -50,6 +50,7 @@ interface TransactionItem {
   amount: number;
   source: string;
   description: string;
+  date?: string;
 }
 
 interface TransactionPreset {
@@ -217,6 +218,17 @@ export default function FinancePage() {
   const [txAmount, setTxAmount] = useState("");
   const [txSource, setTxSource] = useState("");
   const [txDescription, setTxDescription] = useState("");
+  const [txDate, setTxDate] = useState("");
+
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [editType, setEditType] = useState<Exclude<TransactionItem["type"], "transfer">>("expense");
+  const [editCategory, setEditCategory] = useState(EXPENSE_CATEGORIES[0]);
+  const [editAmount, setEditAmount] = useState("");
+  const [editSource, setEditSource] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editExclude, setEditExclude] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const [transferFrom, setTransferFrom] = useState("");
   const [transferTo, setTransferTo] = useState("");
@@ -534,6 +546,60 @@ export default function FinancePage() {
       setTransactions(prev=>prev.map(t=>t.id===tx.id?{...t,excludeFromStats:updated.excludeFromStats}:t));
     } catch {setError("Could not update statistics preference.");}
   }
+  function beginEditTx(tx: TransactionItem) {
+    setEditingTxId(tx.id);
+    setEditType(tx.type === "income" ? "income" : "expense");
+    setEditCategory(tx.category);
+    setEditAmount(String(tx.amount));
+    setEditSource(tx.source);
+    setEditDescription(tx.description);
+    setEditDate(tx.date || "");
+    setEditExclude(Boolean(tx.excludeFromStats));
+  }
+
+  async function handleSaveEditTx(e: FormEvent, tx: TransactionItem) {
+    e.preventDefault();
+    if (savingEdit) return;
+    const isTransfer = tx.type === "transfer";
+    const amount = Number(editAmount);
+    if (!isTransfer && !(amount > 0)) {
+      setError("Amount must be greater than 0.");
+      return;
+    }
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const payload = isTransfer
+        ? { kind: "transaction", id: tx.id, description: editDescription.trim(), date: editDate || undefined }
+        : {
+            kind: "transaction",
+            id: tx.id,
+            type: editType,
+            category: editCategory,
+            amount,
+            source: editSource,
+            description: editDescription.trim(),
+            date: editDate || undefined,
+            excludeFromStats: editType === "expense" && editExclude,
+          };
+      const res = await fetch("/api/finance", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Could not update transaction.");
+      const updated: TransactionItem = await res.json();
+      setTransactions((prev) => prev.map((t) => (t.id === tx.id ? { ...t, ...updated } : t)));
+      setEditingTxId(null);
+      await refreshBalances();
+    } catch {
+      setError("Could not update transaction.");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   async function handleAddTransaction(e: FormEvent) {
     e.preventDefault();
     const amount = Number(txAmount);
@@ -546,15 +612,17 @@ export default function FinancePage() {
       amount,
       source: activeTxSource,
       description: txDescription.trim(),
+      date: txDate || undefined,
       excludeFromStats: txType === "expense" && excludeFromStats,
     };
     const tempId = makeTempId();
-    const optimistic: TransactionItem = { id: tempId, type: txType, category: txCategory, amount, source: activeTxSource, description: payload.description, excludeFromStats: payload.excludeFromStats };
+    const optimistic: TransactionItem = { id: tempId, type: txType, category: txCategory, amount, source: activeTxSource, description: payload.description, date: txDate || "", excludeFromStats: payload.excludeFromStats };
 
     setTransactions((prev) => [optimistic, ...prev]);
     setTxCategory(categoriesFor(txType)[0]);
     setTxAmount("");
     setTxDescription("");
+    setTxDate("");
     setExcludeFromStats(false);
     setOpenForm("none");
 
@@ -1145,7 +1213,8 @@ export default function FinancePage() {
                     ))}
                   </Select>
                   <Input type="number" min="0.01" step="0.01" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} placeholder="Amount (₹)" autoFocus required />
-                  <Input value={txDescription} onChange={(e) => setTxDescription(e.target.value)} placeholder="Note (optional)" />
+                  <Input type="date" value={txDate} onChange={(e) => setTxDate(e.target.value)} aria-label="Transaction date" />
+                  <Input value={txDescription} onChange={(e) => setTxDescription(e.target.value)} placeholder="Note (optional)" className="sm:col-span-2 lg:col-span-5" />
                   {txType === "expense" && <label className="flex items-center gap-2 sm:col-span-2 lg:col-span-5 text-sm"><input type="checkbox" checked={excludeFromStats} onChange={e=>setExcludeFromStats(e.target.checked)}/> Exclude from spending statistics</label>}
                   <div className="sm:col-span-2 lg:col-span-5"><Button type="submit" size="sm">Save Transaction</Button></div>
                 </form>
@@ -1157,26 +1226,67 @@ export default function FinancePage() {
             <p className="text-sm text-muted-foreground">No transactions yet. Add one or save a 1-click preset.</p>
           ) : (
             <div className="space-y-2">
-              {transactions.map((tx) => (
+              {transactions.map((tx) => {
+                const isEditing = editingTxId === tx.id;
+                return (
                 <Card key={tx.id}>
-                  <div className="flex items-center justify-between gap-3 p-4">
+                  <div className="space-y-3 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2">
                         <p className="truncate text-sm font-medium">{tx.description || tx.category}</p>
                         <CategoryBadge category={tx.category} />
                       </div>
-                      <p className="truncate text-xs text-muted-foreground">{tx.source || "Unassigned"}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {tx.source || "Unassigned"}{tx.date ? ` · ${tx.date}` : ""}
+                      </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-3">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <span className={cn("text-sm font-semibold tabular-nums", tx.type === "transfer" ? "text-muted-foreground" : tx.type === "income" ? "text-emerald-400" : "text-red-400")}>
                         {hideSensitive ? "₹ ———" : `${tx.type === "transfer" ? "↔ " : tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
                       </span>
+                      <Button variant="outline" size="sm" onClick={() => (isEditing ? setEditingTxId(null) : beginEditTx(tx))}>
+                        {isEditing ? "Cancel" : "Edit"}
+                      </Button>
                       {tx.type === "expense" && <Button variant="outline" size="sm" onClick={()=>toggleStats(tx)}>{tx.excludeFromStats ? "Include in stats" : "Exclude from stats"}</Button>}
                       <Button variant="outline" size="sm" onClick={() => deleteItem("transaction", tx.id)}>Delete</Button>
                     </div>
                   </div>
+                  {isEditing && (
+                    <form onSubmit={(e) => handleSaveEditTx(e, tx)} className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {tx.type !== "transfer" && (
+                        <>
+                          <Select value={editType} onChange={(e) => { const t = e.target.value as Exclude<TransactionItem["type"], "transfer">; setEditType(t); setEditCategory(categoriesFor(t)[0]); }}>
+                            <option value="expense">Expense</option>
+                            <option value="income">Income</option>
+                          </Select>
+                          <Select value={editSource} onChange={(e) => setEditSource(e.target.value)}>
+                            {allSources.length === 0 ? <option value="">Unassigned</option> : [...new Set([...allSources, ...(editSource ? [editSource] : [])])].map((s) => <option key={s} value={s}>{s}</option>)}
+                          </Select>
+                          <Select value={editCategory} onChange={(e) => chooseCategory(e.target.value, setEditCategory)}>
+                            {[...new Set([...categoriesFor(editType), editCategory]), "__custom__"].map((c) => <option key={c} value={c}>{c === "__custom__" ? "+ Custom category" : c}</option>)}
+                          </Select>
+                          <Input type="number" min="0.01" step="0.01" value={editAmount} onChange={(e) => setEditAmount(e.target.value)} placeholder="Amount (₹)" required />
+                        </>
+                      )}
+                      <Input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} aria-label="Edit date" />
+                      <Input value={editDescription} onChange={(e) => setEditDescription(e.target.value)} placeholder="Note (optional)" />
+                      {tx.type !== "transfer" && editType === "expense" && (
+                        <label className="flex items-center gap-2 text-xs text-muted-foreground sm:col-span-2 lg:col-span-3">
+                          <input type="checkbox" checked={editExclude} onChange={(e) => setEditExclude(e.target.checked)} />
+                          Exclude from spending statistics
+                        </label>
+                      )}
+                      <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-3">
+                        <Button type="submit" size="sm" disabled={savingEdit}>{savingEdit ? "Saving..." : "Save changes"}</Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setEditingTxId(null)}>Cancel</Button>
+                      </div>
+                    </form>
+                  )}
+                  </div>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
