@@ -72,6 +72,7 @@ export async function GET(request: NextRequest) {
     monthFinance,
     todayFinanceRows,
     topCategoryRows,
+    presetRows,
   ] = await Promise.all([
     sql`
       SELECT id, title, priority, status, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
@@ -172,6 +173,13 @@ export async function GET(request: NextRequest) {
       GROUP BY category
       ORDER BY total DESC
       LIMIT 4
+    `,
+    sql`
+      SELECT id, label, type, category, amount, source
+      FROM finance_presets
+      WHERE user_id = ${user.id}
+      ORDER BY created_at ASC
+      LIMIT 8
     `,
   ]);
 
@@ -451,6 +459,14 @@ export async function GET(request: NextRequest) {
       todayExpense,
       upcomingRecurring,
       topCategories,
+      presets: presetRows.map((p) => ({
+        id: String(p.id),
+        label: String(p.label),
+        type: String(p.type),
+        category: String(p.category),
+        amount: Number(p.amount ?? 0),
+        source: String(p.source ?? ""),
+      })),
     },
   });
 }
