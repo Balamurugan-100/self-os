@@ -71,8 +71,8 @@ export async function GET(request: NextRequest) {
     `,
     sql`
       SELECT
-        COALESCE(SUM(CASE WHEN type = 'expense' AND date::date >= ${thisWeekStart}::date AND date::date <= ${todayKey}::date THEN amount ELSE 0 END), 0) AS expense_this,
-        COALESCE(SUM(CASE WHEN type = 'expense' AND date::date >= ${prevWeekStart}::date AND date::date <= ${prevWeekEnd}::date THEN amount ELSE 0 END), 0) AS expense_prev,
+        COALESCE(SUM(CASE WHEN type = 'expense' AND NOT exclude_from_stats AND date::date >= ${thisWeekStart}::date AND date::date <= ${todayKey}::date THEN amount ELSE 0 END), 0) AS expense_this,
+        COALESCE(SUM(CASE WHEN type = 'expense' AND NOT exclude_from_stats AND date::date >= ${prevWeekStart}::date AND date::date <= ${prevWeekEnd}::date THEN amount ELSE 0 END), 0) AS expense_prev,
         COALESCE(SUM(CASE WHEN type = 'income' AND date::date >= ${thisWeekStart}::date AND date::date <= ${todayKey}::date THEN amount ELSE 0 END), 0) AS income_this
       FROM finance
       WHERE user_id = ${user.id}
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
       SELECT category, COALESCE(SUM(amount), 0) AS total
       FROM finance
       WHERE user_id = ${user.id}
-        AND type = 'expense'
+        AND type = 'expense' AND NOT exclude_from_stats
         AND date::date >= ${thisWeekStart}::date
         AND date::date <= ${todayKey}::date
       GROUP BY category
